@@ -128,4 +128,13 @@ test("berechnet das verhandelte Enterprise-Testangebot und die folgende Monatsre
       expect.objectContaining({ initial: false, monthlyCents: 240000, setupCents: 0 }),
     ]),
   );
+  await page.getByLabel("Ereignis", { exact: true }).selectOption("change_plan");
+  await page.getByLabel("Neues Abo").selectOption("business");
+  await page.getByRole("button", { name: "Ereignis bestätigen" }).click();
+  await expect(page.getByText("Business", { exact: true })).toBeVisible();
+  await expect(page.getByText("Enterprise", { exact: true })).toBeVisible();
+  const changed = await (await page.request.get(path)).json();
+  expect(changed.subscription).toMatchObject({ plan: "business", monthlyCents: 74900, seats: 15 });
+  expect(changed.order.plan).toBe("enterprise");
+  expect(changed.invoices).toHaveLength(2);
 });

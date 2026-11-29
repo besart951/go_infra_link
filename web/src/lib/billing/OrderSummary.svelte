@@ -6,8 +6,9 @@
   let lifecycle = $state<Action>("renew");
   let target = $state("");
   let order = $derived(receipt.order);
-  let selected = $derived(plans.find((plan) => plan.id === order.plan));
-  let alternatives = $derived(plans.filter((plan) => !plan.negotiated && plan.id !== order.plan));
+  let terms = $derived(receipt.subscription);
+  let selected = $derived(plans.find((plan) => plan.id === terms.plan));
+  let alternatives = $derived(plans.filter((plan) => !plan.negotiated && plan.id !== terms.plan));
 
   async function act(action: Action) {
     if (busy) return;
@@ -35,11 +36,12 @@
   <h2 id="order-title" tabindex="-1">Ihre Testbestellung</h2>
   <p>{order.company} · {order.email}</p>
   <dl class="billing-values">
-    <div><dt>Abo</dt><dd>{selected?.name ?? order.plan}</dd></div>
+    <div><dt>Aktuelles Abo</dt><dd>{selected?.name ?? terms.plan}</dd></div>
+    {#if terms.plan !== order.plan}<div><dt>Ursprünglich bestellt</dt><dd>{plans.find((plan) => plan.id === order.plan)?.name ?? order.plan}</dd></div>{/if}
     <div><dt>Vertragsstatus</dt><dd>{stateNames[order.status]}</dd></div>
-    <div><dt>Monatliche Lizenz</dt><dd>{money(order.monthlyCents)}</dd></div>
+    <div><dt>Monatliche Lizenz</dt><dd>{money(terms.monthlyCents)}</dd></div>
     <div><dt>Einmalige Einrichtung</dt><dd>{money(order.setupCents)}</dd></div>
-    <div><dt>Bearbeitungssitze</dt><dd>{order.seats}</dd></div>
+    <div><dt>Bearbeitungssitze</dt><dd>{terms.seats}</dd></div>
   </dl>
   {#if order.status === "pending" || order.status === "failed"}
     {#if order.status === "failed"}<p>Die Testzahlung ist fehlgeschlagen. Sie können dieselbe Bestellung erneut bezahlen.</p>{/if}

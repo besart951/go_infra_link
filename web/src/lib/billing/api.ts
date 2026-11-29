@@ -25,7 +25,11 @@ export type Invoice = {
   initial: boolean;
   currency: string;
 };
-export type Receipt = { order: Order; invoices: Invoice[] };
+export type Receipt = {
+  order: Order;
+  invoices: Invoice[];
+  subscription: { plan: string; monthlyCents: number; seats: number };
+};
 export type Company = {
   plan: string;
   status: OrderStatus;
