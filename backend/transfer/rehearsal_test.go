@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"testing"
+
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/billing"
 	"github.com/besart951/go_infra_link/backend/db"
@@ -14,8 +17,6 @@ import (
 	"github.com/besart951/go_infra_link/backend/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"strings"
-	"testing"
 )
 
 func isolated(t *testing.T, base *pgxpool.Pool) *pgxpool.Pool {
@@ -29,6 +30,7 @@ func isolated(t *testing.T, base *pgxpool.Pool) *pgxpool.Pool {
 	t.Cleanup(func() { _, _ = base.Exec(context.Background(), "DROP SCHEMA "+safe+" CASCADE") })
 	cfg := base.Config()
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.ConnConfig.RuntimeParams["timezone"] = "Europe/Zurich"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +105,13 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pay.Simulate(ctx, order.ID, key, billing.FixtureAction{Action: "renew", Operation: rand.Text()}); err == nil {
+		t.Fatal("billing renewal crossed migration freeze")
+	}
+	blocked, err := Export(ctx, source, tenant)
+	if err != nil || blocked.Digest != first.Digest {
+		t.Fatal("frozen ledger changed", err)
+	}
 	var corrupt Bundle
 	raw, _ := json.Marshal(first)
 	if err = json.Unmarshal(raw, &corrupt); err != nil {
@@ -135,7 +144,7 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Exercise the CLinks three-part ownership envelope and historic ID map.
-	scope := LegacyScope{Application: "infra_link", Company: "legacy-company-alder", ApplicationTenant: "legacy-application-tenant-alder"}
+	scope := LegacyScope{Application: "1b3317cf-e459-4630-babb-c482af734fd0", Company: "legacy-company-alder", ApplicationTenant: "legacy-application-tenant-alder"}
 	mapped := LegacyExport{Scope: scope, Target: tenant, SourceCounts: map[string]int{}}
 	sourceNames := map[string]string{"tenants": "application_tenants", "projects": "infralink_projects", "project_members": "infralink_project_members", "identities": "users", "editor_rows": "infralink_facilities_and_bacnet_objects", "template_versions": "infralink_object_templates", "editor_changes": "infralink_entity_history", "company_subscriptions": "company_package_subscriptions"}
 	for table, rows := range baseline.Tables {
@@ -148,16 +157,25 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 			mapped.Mappings = append(mapped.Mappings, Mapping{scope, source, fmt.Sprint(i + 1), table, r})
 		}
 	}
-	normalized, err := NormalizeLegacy(mapped, tenant)
+	normalized, err := NormalizeLegacy(mapped, scope, tenant)
 	if err != nil || normalized.Digest != baseline.Digest {
 		t.Fatal("legacy controls", err)
 	}
 	badScope := mapped.Mappings[0].Scope
 	mapped.Mappings[0].Scope.Company = "other"
-	if _, err = NormalizeLegacy(mapped, tenant); !errors.Is(err, ErrScope) {
+	if _, err = NormalizeLegacy(mapped, scope, tenant); !errors.Is(err, ErrScope) {
 		t.Fatal("legacy company mix")
 	}
 	mapped.Mappings[0].Scope = badScope
+	wrong := mapped
+	wrong.Scope.Application = "other_app"
+	wrong.Mappings = append([]Mapping(nil), mapped.Mappings...)
+	for i := range wrong.Mappings {
+		wrong.Mappings[i].Scope = wrong.Scope
+	}
+	if _, err := NormalizeLegacy(wrong, scope, tenant); !errors.Is(err, ErrScope) {
+		t.Fatal("wrong application accepted", err)
+	}
 	baseline = normalized
 	for range 2 {
 		if err = Import(ctx, target, tenant, baseline, ""); err != nil {
@@ -170,6 +188,10 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err = Freeze(ctx, target, tenant, false); err != nil {
 		t.Fatal(err)
 	}
+	if err = Import(ctx, target, tenant, baseline, ""); !errors.Is(err, ErrChanged) {
+		t.Fatal("thawed retry", err)
+	}
+	who.Email = "changed-owner@example.test"
 	paidSession, _ := login(target, who)
 	guest, _ := login(target, second)
 	if _, err = (editor.Store{Pool: target}).Snapshot(ctx, guest, project); err != nil {
@@ -187,6 +209,9 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	otherSnap, err := (editor.Store{Pool: source}).Snapshot(ctx, otherToken, b.ProjectID)
 	if err != nil || !otherSnap.CanWrite {
 		t.Fatal("other company blocked")
+	}
+	if _, err = (editor.Store{Pool: source}).Create(ctx, otherToken, b.ProjectID, editor.NewRow{Kind: "device", Values: map[string]string{"designation": "T02", "name": "Other"}, OperationID: rand.Text()}); err != nil {
+		t.Fatal("other company write", err)
 	}
 	if err = Freeze(ctx, target, tenant, true); err != nil {
 		t.Fatal(err)
@@ -208,6 +233,12 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err = Freeze(ctx, source, tenant, false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = (access.Store{Pool: source}).Workspace(ctx, token); err == nil {
+		t.Fatal("old session survived replacement")
+	}
+	if _, err = (access.Store{Pool: source}).Workspace(ctx, otherToken); err != nil {
+		t.Fatal("unrelated session revoked", err)
+	}
 	token, _ = login(source, who)
 	restored, err := (editor.Store{Pool: source}).Snapshot(ctx, token, project)
 	if err != nil {
@@ -221,5 +252,16 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("acknowledged new edit missing after return")
+	}
+}
+
+func TestCanonicalRecord(t *testing.T) {
+	a, err := canonicalRecord([]byte(`{"z":{"a":9007199254740993,"b":1},"a":[2,1]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := canonicalRecord([]byte(`{"a":[2,1],"z":{"b":1,"a":9007199254740993}}`))
+	if err != nil || string(a) != string(b) || !strings.Contains(string(a), "9007199254740993") {
+		t.Fatal("canonical rows differ", err)
 	}
 }

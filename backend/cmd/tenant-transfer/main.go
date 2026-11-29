@@ -8,10 +8,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/besart951/go_infra_link/backend/transfer"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"os"
+
+	"github.com/besart951/go_infra_link/backend/transfer"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func read(input io.Reader, v any) error {
@@ -29,6 +30,10 @@ func read(input io.Reader, v any) error {
 func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	flags := flag.NewFlagSet("tenant-transfer", flag.ContinueOnError)
 	tenant := flags.String("tenant", "", "explicit destination company UUID")
+	var source transfer.LegacyScope
+	flags.StringVar(&source.Application, "source-application", "", "reviewed CLinks application ID")
+	flags.StringVar(&source.Company, "source-company", "", "reviewed CLinks company ID")
+	flags.StringVar(&source.ApplicationTenant, "source-application-tenant", "", "reviewed CLinks application tenant ID")
 	base := flags.String("base", "", "reviewed frozen baseline digest for replacement")
 	expected := flags.String("digest", "", "independently reviewed incoming digest")
 	if len(args) == 0 {
@@ -46,7 +51,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		if err := read(in, &legacy); err != nil {
 			return err
 		}
-		b, err := transfer.NormalizeLegacy(legacy, *tenant)
+		b, err := transfer.NormalizeLegacy(legacy, source, *tenant)
 		if err != nil {
 			return err
 		}

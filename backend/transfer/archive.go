@@ -38,7 +38,7 @@ const orderScope = "order_id IN (SELECT id FROM billing_orders WHERE tenant_id=$
 const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1)`
 
 var tables = []table{
-	{"tenants", "id=$1", []string{"migration_frozen"}}, {"identities", participants, nil}, {"projects", own, nil}, {"memberships", own, nil}, {"project_members", own, nil}, {"phase_grants", own, nil},
+	{"tenants", "id=$1", []string{"migration_frozen"}}, {"identities", participants, []string{"email"}}, {"projects", own, nil}, {"memberships", own, nil}, {"project_members", own, nil}, {"phase_grants", own, nil},
 	{"project_streams", own, nil}, {"editor_rows", own, []string{"parent_kind"}}, {"editor_changes", own, nil}, {"customer_starts", own, nil},
 	{"billing_orders", own, []string{"buyer_hash"}}, {"company_subscriptions", own, nil}, {"edit_seats", own, nil}, {"billing_invoices", orderScope, nil}, {"billing_events", orderScope, nil},
 	{"fixture_subscriptions", orderScope, nil}, {"fixture_invoices", orderScope, nil}, {"fixture_commands", orderScope, nil},
@@ -56,8 +56,27 @@ func checksum(b Bundle) (string, error) {
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:]), nil
 }
+
+// canonicalRecord sorts object keys at every level without converting database
+// integers to floating point. Arrays retain their application-defined order.
+func canonicalRecord(raw json.RawMessage) (json.RawMessage, error) {
+	if !json.Valid(raw) {
+		return nil, ErrScope
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var row map[string]any
+	if err := decoder.Decode(&row); err != nil || row == nil {
+		return nil, ErrScope
+	}
+	return json.Marshal(row)
+}
+
 func exportTx(ctx context.Context, tx pgx.Tx, tenant string) (Bundle, error) {
 	b := Bundle{Version: 1, Tenant: tenant, Tables: map[string][]json.RawMessage{}}
+	if _, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
+		return b, err
+	}
 	for _, t := range tables {
 		expr := "to_jsonb(r)"
 		for _, key := range t.omit {
@@ -74,12 +93,12 @@ func exportTx(ctx context.Context, tx pgx.Tx, tenant string) (Bundle, error) {
 				rows.Close()
 				return b, err
 			}
-			var compact bytes.Buffer
-			if err = json.Compact(&compact, []byte(v)); err != nil {
+			canonical, err := canonicalRecord([]byte(v))
+			if err != nil {
 				rows.Close()
 				return b, err
 			}
-			values = append(values, compact.Bytes())
+			values = append(values, canonical)
 		}
 		rows.Close()
 		if err = rows.Err(); err != nil {
@@ -188,6 +207,9 @@ func Import(ctx context.Context, pool *pgxpool.Pool, tenant string, b Bundle, ba
 			if err := tx.QueryRow(ctx, "SELECT migration_frozen FROM tenants WHERE id=$1 FOR UPDATE", tenant).Scan(&frozen); err != nil {
 				return err
 			}
+			if !frozen {
+				return ErrChanged
+			}
 			current, err := exportTx(ctx, tx, tenant)
 			if err != nil {
 				return err
@@ -195,10 +217,13 @@ func Import(ctx context.Context, pool *pgxpool.Pool, tenant string, b Bundle, ba
 			if current.Digest == b.Digest {
 				return nil
 			}
-			if !frozen || base == "" || current.Digest != base {
+			if base == "" || current.Digest != base {
 				return ErrChanged
 			}
 			if _, err = tx.Exec(ctx, "UPDATE tenants SET migration_frozen=false WHERE id=$1", tenant); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE tenant_id=$1", tenant); err != nil {
 				return err
 			}
 			for i := len(tables) - 1; i >= 0; i-- {
@@ -226,6 +251,8 @@ func Import(ctx context.Context, pool *pgxpool.Pool, tenant string, b Bundle, ba
 				names = append(names, safe)
 				v := "r." + safe
 				switch {
+				case col == "email" && t.name == "identities":
+					v = "''"
 				case col == "migration_frozen" && t.name == "tenants":
 					v = "false"
 				case col == "buyer_hash" && t.name == "billing_orders":

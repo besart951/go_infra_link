@@ -29,9 +29,9 @@ type LegacyExport struct {
 	Mappings     []Mapping      `json:"mappings"`
 }
 
-func NormalizeLegacy(input LegacyExport, target string) (Bundle, error) {
+func NormalizeLegacy(input LegacyExport, expected LegacyScope, target string) (Bundle, error) {
 	b := Bundle{Version: 1, Tenant: target, Tables: map[string][]json.RawMessage{}}
-	if input.Target != target || target == "" || input.Scope.Application == "" || input.Scope.Company == "" || input.Scope.ApplicationTenant == "" {
+	if input.Target != target || target == "" || input.Scope != expected || expected.Application == "" || input.Scope.Company == "" || input.Scope.ApplicationTenant == "" {
 		return b, ErrScope
 	}
 	for _, t := range tables {
@@ -49,11 +49,11 @@ func NormalizeLegacy(input LegacyExport, target string) (Bundle, error) {
 			keys[m.SourceTable] = map[string]bool{}
 		}
 		keys[m.SourceTable][m.SourceKey] = true
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, m.Record); err != nil {
+		canonical, err := canonicalRecord(m.Record)
+		if err != nil {
 			return b, err
 		}
-		b.Tables[m.TargetTable] = append(b.Tables[m.TargetTable], compact.Bytes())
+		b.Tables[m.TargetTable] = append(b.Tables[m.TargetTable], canonical)
 	}
 	counts := map[string]int{}
 	for table, ids := range keys {
