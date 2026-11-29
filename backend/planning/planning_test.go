@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/besart951/go_infra_link/backend/access"
@@ -59,6 +60,42 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 	}
 	if _, err = store.Change(ctx, foreign, other.ProjectID, Change{Operation: rand.Text(), Action: "node.update", ID: moved.ID, Name: "fremd", Revision: moved.Revision}); !errors.Is(err, access.ErrDenied) {
 		t.Fatal("foreign facility")
+	}
+	// An editor in just the source project cannot alter a shared controller.
+	guestID := rand.Text()
+	guestEmail := guestID + "@example.test"
+	invite, _, err := accounts.Invite(ctx, owner, project, guestEmail, "editor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, err := accounts.StartSession(ctx, access.Identity{Issuer: "fixture", Subject: guestID, Email: guestEmail}, access.Digest(invite))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Change(ctx, guest, project, Change{Operation: rand.Text(), Action: "node.update", ID: moved.ID, Revision: moved.Revision, Parent: second.ID, Name: "Fremde Änderung"}); !errors.Is(err, access.ErrDenied) {
+		t.Fatal("shared destination write", err)
+	}
+	sourceHistory, err := store.History(ctx, guest, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range sourceHistory {
+		if strings.Contains(string(h.After), another.ID) || strings.Contains(string(h.Before), another.ID) {
+			t.Fatal("private destination ID in history")
+		}
+	}
+	destinationHistory, err := store.History(ctx, owner, another.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := false
+	for _, h := range destinationHistory {
+		if h.Entity == moved.ID && h.Action == "node.update" {
+			recorded = true
+		}
+	}
+	if !recorded {
+		t.Fatal("missing destination history")
 	}
 	var used InUse
 	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "node.delete", ID: moved.ID, Revision: moved.Revision}); !errors.As(err, &used) || used.Count != 1 {
@@ -163,6 +200,11 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 		if a.Device == applied.ID && a.System == system.ID && a.Alarm == alarm.ID && a.Type == typ.ID {
 			copied = true
 		}
+	}
+	change(Change{Action: "device.assign", ID: device.ID, Revision: 1})
+	change(Change{Action: "device.assign", ID: applied.ID, Revision: 1})
+	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) {
+		t.Fatal("template version lost reference", err)
 	}
 	if !copied {
 		t.Fatal("template lost reference mapping")
