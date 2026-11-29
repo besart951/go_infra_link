@@ -1,0 +1,225 @@
+package transfer
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/billing"
+	"github.com/besart951/go_infra_link/backend/db"
+	"github.com/besart951/go_infra_link/backend/editor"
+	"github.com/besart951/go_infra_link/backend/planning"
+	"github.com/besart951/go_infra_link/backend/testdb"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"strings"
+	"testing"
+)
+
+func isolated(t *testing.T, base *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	schema := "trial_" + strings.ToLower(rand.Text())
+	safe := pgx.Identifier{schema}.Sanitize()
+	if _, err := base.Exec(ctx, "CREATE SCHEMA "+safe); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = base.Exec(context.Background(), "DROP SCHEMA "+safe+" CASCADE") })
+	cfg := base.Config()
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err = db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+func TestTwoCompanyCutoverAndReturn(t *testing.T) {
+	ctx := context.Background()
+	base := testdb.Open(t)
+	source, target := isolated(t, base), isolated(t, base)
+	pay := billing.Store{Pool: source}
+	key := rand.Text()
+	ownerEmail := "owner@example.test"
+	order, err := pay.StartFixture(ctx, billing.Buyer{Email: ownerEmail, Company: "Alder", RequestID: "00000000-0000-4000-8000-000000000010", Token: key}, billing.Offer{Plan: "starter", Monthly: 14900, Setup: 45000, Seats: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := pay.Simulate(ctx, order.ID, key, billing.FixtureAction{Action: "pay", Operation: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = pay.Reconcile(ctx, event, billing.FixtureState); err != nil {
+		t.Fatal(err)
+	}
+	who := access.Identity{Issuer: "fixture", Subject: "owner", Email: ownerEmail}
+	login := func(pool *pgxpool.Pool, who access.Identity) (string, access.Workspace) {
+		t.Helper()
+		s := access.Store{Pool: pool}
+		token, err := s.StartSession(ctx, who, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws, err := s.Workspace(ctx, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token, ws
+	}
+	token, a := login(source, who)
+	otherToken, b := login(source, access.Identity{Issuer: "fixture", Subject: "other", Email: "other@example.test"})
+	project := a.Projects[0].ID
+	tenant := a.TenantID
+	device, err := (editor.Store{Pool: source}).Create(ctx, token, project, editor.NewRow{Kind: "device", Values: map[string]string{"designation": "T01", "name": "Temperatur"}, OperationID: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = (editor.Store{Pool: source}).Create(ctx, token, project, editor.NewRow{Kind: "bacnet", ParentID: device.Row.ID, Values: map[string]string{"fixedText": "Wert", "softwareType": "AI", "softwareNumber": "0"}, OperationID: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = (planning.Store{Pool: source}).Template(ctx, token, project, planning.TemplateCommand{Action: "capture", Device: device.Row.ID, Name: "Raumfühler", Operation: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := access.Identity{Issuer: "fixture", Subject: "editor", Email: "editor@example.test"}
+	invite, _, err := (access.Store{Pool: source}).Invite(ctx, token, project, second.Email, "editor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = (access.Store{Pool: source}).StartSession(ctx, second, access.Digest(invite)); err != nil {
+		t.Fatal(err)
+	}
+	// Before target writes: reject a mixed package and resume on the source.
+	if err = Freeze(ctx, source, tenant, true); err != nil {
+		t.Fatal(err)
+	}
+	first, err := Export(ctx, source, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corrupt Bundle
+	raw, _ := json.Marshal(first)
+	if err = json.Unmarshal(raw, &corrupt); err != nil {
+		t.Fatal(err)
+	}
+	var row map[string]any
+	if err = json.Unmarshal(corrupt.Tables["projects"][0], &row); err != nil {
+		t.Fatal(err)
+	}
+	row["tenant_id"] = b.TenantID
+	corrupt.Tables["projects"][0], _ = json.Marshal(row)
+	corrupt.Digest, _ = checksum(corrupt)
+	if err = Import(ctx, target, tenant, corrupt, ""); !errors.Is(err, ErrScope) {
+		t.Fatal("mixed package", err)
+	}
+	if err = Freeze(ctx, source, tenant, false); err != nil {
+		t.Fatal(err)
+	}
+	command := editor.Edit{RowID: device.Row.ID, Field: "name", Value: "Freigegeben", ExpectedRevision: device.Row.Revision, OperationID: rand.Text()}
+	confirmed, err := (editor.Store{Pool: source}).Save(ctx, token, project, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Open the target only after matching counts, identities and the frozen digest.
+	if err = Freeze(ctx, source, tenant, true); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := Export(ctx, source, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the CLinks three-part ownership envelope and historic ID map.
+	scope := LegacyScope{Application: "infra_link", Company: "legacy-company-alder", ApplicationTenant: "legacy-application-tenant-alder"}
+	mapped := LegacyExport{Scope: scope, Target: tenant, SourceCounts: map[string]int{}}
+	sourceNames := map[string]string{"tenants": "application_tenants", "projects": "infralink_projects", "project_members": "infralink_project_members", "identities": "users", "editor_rows": "infralink_facilities_and_bacnet_objects", "template_versions": "infralink_object_templates", "editor_changes": "infralink_entity_history", "company_subscriptions": "company_package_subscriptions"}
+	for table, rows := range baseline.Tables {
+		source := sourceNames[table]
+		if source == "" {
+			source = "mapped_" + table
+		}
+		mapped.SourceCounts[source] = len(rows)
+		for i, r := range rows {
+			mapped.Mappings = append(mapped.Mappings, Mapping{scope, source, fmt.Sprint(i + 1), table, r})
+		}
+	}
+	normalized, err := NormalizeLegacy(mapped, tenant)
+	if err != nil || normalized.Digest != baseline.Digest {
+		t.Fatal("legacy controls", err)
+	}
+	badScope := mapped.Mappings[0].Scope
+	mapped.Mappings[0].Scope.Company = "other"
+	if _, err = NormalizeLegacy(mapped, tenant); !errors.Is(err, ErrScope) {
+		t.Fatal("legacy company mix")
+	}
+	mapped.Mappings[0].Scope = badScope
+	baseline = normalized
+	for range 2 {
+		if err = Import(ctx, target, tenant, baseline, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(baseline.Tables["template_versions"]) != 1 || len(baseline.Tables["edit_seats"]) != 2 || len(baseline.Tables["billing_invoices"]) != 1 {
+		t.Fatal("baseline lost agreement", baseline.Counts())
+	}
+	if err = Freeze(ctx, target, tenant, false); err != nil {
+		t.Fatal(err)
+	}
+	paidSession, _ := login(target, who)
+	guest, _ := login(target, second)
+	if _, err = (editor.Store{Pool: target}).Snapshot(ctx, guest, project); err != nil {
+		t.Fatal(err)
+	}
+	// This target-only edit must survive the switch back. The other company remains writable.
+	patch := editor.Edit{RowID: device.Row.ID, Field: "name", Value: "Änderung im Ziel", ExpectedRevision: confirmed.Row.Revision, OperationID: rand.Text()}
+	if _, err = (editor.Store{Pool: source}).Save(ctx, token, project, patch); !errors.Is(err, access.ErrDenied) {
+		t.Fatal("frozen source still writable", err)
+	}
+	after, err := (editor.Store{Pool: target}).Save(ctx, paidSession, project, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSnap, err := (editor.Store{Pool: source}).Snapshot(ctx, otherToken, b.ProjectID)
+	if err != nil || !otherSnap.CanWrite {
+		t.Fatal("other company blocked")
+	}
+	if err = Freeze(ctx, target, tenant, true); err != nil {
+		t.Fatal(err)
+	}
+	recovery, err := Export(ctx, target, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Import(ctx, source, tenant, recovery, "incorrect-baseline"); !errors.Is(err, ErrChanged) {
+		t.Fatal("unverified rollback", err)
+	}
+	if err = Import(ctx, source, tenant, recovery, baseline.Digest); err != nil {
+		t.Fatal(err)
+	}
+	returned, err := Export(ctx, source, tenant)
+	if err != nil || returned.Digest != recovery.Digest || len(returned.Tables["billing_invoices"]) != 1 {
+		t.Fatal("return checks", err)
+	}
+	if err = Freeze(ctx, source, tenant, false); err != nil {
+		t.Fatal(err)
+	}
+	token, _ = login(source, who)
+	restored, err := (editor.Store{Pool: source}).Snapshot(ctx, token, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range restored.Rows {
+		if r.ID == after.Row.ID && r.Revision == after.Row.Revision && r.Values["name"] == patch.Value {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("acknowledged new edit missing after return")
+	}
+}
