@@ -102,61 +102,68 @@ func valid(kind, field, value string) bool {
 func (s Store) Save(ctx context.Context, token, project string, e Edit) (Change, error) {
 	var saved Change
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		a, err := access.Scope(ctx, tx, token, project)
-		if err != nil {
-			return err
-		}
-		if !a.CanWrite {
-			return access.ErrDenied
-		}
-		if len(e.OperationID) < 16 || len(e.OperationID) > 128 || e.ExpectedRevision < 1 {
-			return access.ErrInput
-		}
-		var cursor int64
-		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
-			return err
-		}
-		var prev Edit
-		err = tx.QueryRow(ctx, `SELECT cursor,row_after,row_id::text,field,after_value,expected_revision FROM editor_changes
-    WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4`, a.Tenant, project, a.Person, e.OperationID).
-			Scan(&saved.Cursor, &saved.Row, &prev.RowID, &prev.Field, &prev.Value, &prev.ExpectedRevision)
-		if err == nil {
-			prev.OperationID = e.OperationID
-			if prev != e {
-				return ErrOperation
-			}
-			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		var row Row
-		err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE", a.Tenant, project, e.RowID).Scan(&row.ID, &row.Kind, &row.ParentID, &row.Revision, &row.Values)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return access.ErrDenied
-		}
-		if err != nil {
-			return err
-		}
-		if !valid(row.Kind, e.Field, e.Value) {
-			return Invalid{e.Field}
-		}
-		if row.Revision != e.ExpectedRevision {
-			return Conflict{row}
-		}
-		before := row.Values[e.Field]
-		row.Values[e.Field] = e.Value
-		row.Revision++
-		_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, row.ID, row.Values, row.Revision)
-		var pe *pgconn.PgError
-		if errors.As(err, &pe) && pe.Code == "23505" {
-			return Invalid{e.Field}
-		}
-		if err != nil {
-			return err
-		}
-		saved = Change{Row: row, Cursor: cursor + 1}
-		return record(ctx, tx, a, saved, e, before)
+		var err error
+		saved, err = SaveTx(ctx, tx, token, project, e)
+		return err
 	})
 	return saved, err
+}
+
+func SaveTx(ctx context.Context, tx pgx.Tx, token, project string, e Edit) (Change, error) {
+	var saved Change
+	a, err := access.Scope(ctx, tx, token, project)
+	if err != nil {
+		return saved, err
+	}
+	if !a.CanWrite {
+		return saved, access.ErrDenied
+	}
+	if len(e.OperationID) < 16 || len(e.OperationID) > 128 || e.ExpectedRevision < 1 {
+		return saved, access.ErrInput
+	}
+	var cursor int64
+	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
+		return saved, err
+	}
+	var prev Edit
+	err = tx.QueryRow(ctx, `SELECT cursor,row_after,row_id::text,field,after_value,expected_revision FROM editor_changes
+    WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4`, a.Tenant, project, a.Person, e.OperationID).
+		Scan(&saved.Cursor, &saved.Row, &prev.RowID, &prev.Field, &prev.Value, &prev.ExpectedRevision)
+	if err == nil {
+		prev.OperationID = e.OperationID
+		if prev != e {
+			return saved, ErrOperation
+		}
+		return saved, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return saved, err
+	}
+	var row Row
+	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE", a.Tenant, project, e.RowID).Scan(&row.ID, &row.Kind, &row.ParentID, &row.Revision, &row.Values)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return saved, access.ErrDenied
+	}
+	if err != nil {
+		return saved, err
+	}
+	if !valid(row.Kind, e.Field, e.Value) {
+		return saved, Invalid{e.Field}
+	}
+	if row.Revision != e.ExpectedRevision {
+		return saved, Conflict{row}
+	}
+	before := row.Values[e.Field]
+	row.Values[e.Field] = e.Value
+	row.Revision++
+	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, row.ID, row.Values, row.Revision)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return saved, Invalid{e.Field}
+	}
+	if err != nil {
+		return saved, err
+	}
+	saved = Change{Row: row, Cursor: cursor + 1}
+	return saved, record(ctx, tx, a, saved, e, before)
 }

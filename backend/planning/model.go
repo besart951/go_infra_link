@@ -1,0 +1,215 @@
+// Package planning owns company equipment, project links, catalogues and templates.
+package planning
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Store struct{ Pool *pgxpool.Pool }
+
+var ErrConflict = errors.New("revision_conflict")
+
+type InUse struct{ Count int }
+
+func (InUse) Error() string { return "in_use" }
+
+type Node struct {
+	ID       string `json:"id"`
+	Parent   string `json:"parentId"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Address  string `json:"address"`
+	Revision int64  `json:"revision"`
+	Direct   bool   `json:"direct"`
+}
+type Entry struct {
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	Parent       string `json:"parentId"`
+	Notification string `json:"notificationId"`
+	Revision     int64  `json:"revision"`
+}
+type Assignment struct {
+	Device   string `json:"deviceId"`
+	System   string `json:"systemId"`
+	Type     string `json:"typeId"`
+	Alarm    string `json:"alarmId"`
+	Revision int64  `json:"revision"`
+}
+type Template struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+type State struct {
+	CanManage   bool         `json:"canManageCatalog"`
+	Nodes       []Node       `json:"nodes"`
+	Catalog     []Entry      `json:"catalog"`
+	Assignments []Assignment `json:"assignments"`
+	Templates   []Template   `json:"templates"`
+}
+type Change struct {
+	Operation    string `json:"operationId"`
+	Action       string `json:"action"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	Parent       string `json:"parentId"`
+	Address      string `json:"address"`
+	Project      string `json:"targetProjectId"`
+	Revision     int64  `json:"expectedRevision"`
+	Notification string `json:"notificationId"`
+	Type         string `json:"typeId"`
+	Alarm        string `json:"alarmId"`
+}
+type Result struct {
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+}
+type queryer interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func collect[T any](ctx context.Context, q queryer, stmt string, args ...any) ([]T, error) {
+	rows, err := q.Query(ctx, stmt, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
+
+const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct"
+const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision"
+const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(type_id::text,''),coalesce(alarm_id::text,''),revision"
+
+func (s Store) State(ctx context.Context, token, project string) (State, error) {
+	var out State
+	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		a, err := access.Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		out.CanManage, err = manager(ctx, tx, a)
+		if err != nil {
+			return err
+		}
+		out.CanManage = out.CanManage && a.CanWrite
+		out.Nodes, err = collect[Node](ctx, tx, `SELECT f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.project_id=$2 ORDER BY f.kind,f.name,f.id`, a.Tenant, project)
+		if err != nil {
+			return err
+		}
+		out.Catalog, err = collect[Entry](ctx, tx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 ORDER BY kind,name,id", a.Tenant)
+		if err != nil {
+			return err
+		}
+		out.Assignments, err = collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 ORDER BY device_id", a.Tenant, project)
+		if err != nil {
+			return err
+		}
+		out.Templates, err = collect[Template](ctx, tx, "SELECT id::text,name,version FROM project_templates WHERE tenant_id=$1 AND project_id=$2 ORDER BY name,id", a.Tenant, project)
+		return err
+	})
+	return out, err
+}
+func textOK(s string) bool {
+	return strings.TrimSpace(s) == s && s != "" && utf8.RuneCountInString(s) <= 160 && !strings.ContainsFunc(s, unicode.IsControl)
+}
+func addressOK(s string) bool {
+	if s == "" {
+		return true
+	}
+	_, err := netip.ParseAddr(s)
+	return err == nil
+}
+func notFound(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.ErrDenied
+	}
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case "22P02", "23505", "23514":
+			return access.ErrInput
+		case "23503":
+			return InUse{1}
+		}
+	}
+	return err
+}
+func lockStructure(ctx context.Context, tx pgx.Tx, tenant string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,3342))", tenant)
+	return err
+}
+func history(ctx context.Context, tx pgx.Tx, a access.Actor, id, kind, action string, revision int64, before, after any) error {
+	_, err := tx.Exec(ctx, "INSERT INTO planning_history(tenant_id,project_id,actor_id,entity_id,kind,operation,revision,before_state,after_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", a.Tenant, a.Project, a.Person, id, kind, action, revision, before, after)
+	return err
+}
+func (s Store) Change(ctx context.Context, token, project string, c Change) (Result, error) {
+	var out Result
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		resolve := access.Scope
+		if c.Action == "project.create" {
+			resolve = access.MembershipScope
+		}
+		a, err := resolve(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		if !a.CanWrite {
+			return access.ErrDenied
+		}
+		if err = lockStructure(ctx, tx, a.Tenant); err != nil {
+			return err
+		}
+		out, err = idempotent(ctx, tx, a, c.Operation, c, func() (Result, error) { return applyChange(ctx, tx, token, a, c) })
+		return err
+	})
+	return out, notFound(err)
+}
+func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c Change) (Result, error) {
+	var out Result
+	var err error
+	switch c.Action {
+	case "project.create":
+		var yes bool
+		yes, err = manager(ctx, tx, a)
+		if err != nil {
+			return out, err
+		}
+		if !yes {
+			return out, access.ErrDenied
+		}
+		if !textOK(c.Name) {
+			return out, access.ErrInput
+		}
+		if err = tx.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),$2) RETURNING id::text", a.Tenant, c.Name).Scan(&out.ID); err != nil {
+			return out, err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", a.Tenant, out.ID, a.Person)
+		out.Revision = 1
+		if err == nil {
+			a.Project = out.ID
+			err = history(ctx, tx, a, out.ID, "project", c.Action, 1, nil, map[string]string{"name": c.Name})
+		}
+	case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
+		out, err = nodeChange(ctx, tx, token, a, c)
+	case "catalog.create", "catalog.update", "catalog.delete":
+		out, err = catalogChange(ctx, tx, a, c)
+	case "device.assign":
+		out, err = assign(ctx, tx, a, c)
+	default:
+		return out, access.ErrInput
+	}
+	return out, err
+}

@@ -1,0 +1,124 @@
+.planning a,
+.planning-link {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+.planning-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin-top: 12px;
+}
+.planning-project {
+  font-size: 1.125rem;
+}
+.planning-sections,
+.planning-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.planning-sections {
+  margin-block: 20px;
+}
+.planning-sections button[aria-current="page"] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.planning-panel {
+  max-width: 960px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: clamp(16px, 3vw, 28px);
+  margin-block: 12px;
+}
+.planning-panel h2 {
+  margin: 0 0 16px;
+}
+.planning-panel h3 {
+  font-size: 1rem;
+  margin-block: 12px 4px;
+}
+.planning-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.planning-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block: 12px;
+  border-top: 1px solid var(--border);
+}
+.planning-list li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.planning-panel strong {
+  font-weight: 500;
+}
+.planning-actions button,
+.planning-panel .planning-actions .secondary {
+  margin: 0;
+}
+.planning-form {
+  max-width: 38rem;
+}
+.planning-form .planning-actions {
+  margin-top: 16px;
+}
+.planning-panel summary {
+  cursor: pointer;
+  min-height: 40px;
+  align-content: center;
+}
+.planning-panel :is(summary, a):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.planning-panel .history-entry {
+  border-top: 1px solid var(--border);
+  padding-block: 8px;
+}
+.history-comparison,
+.compact-dl {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.history-comparison section {
+  min-width: 8rem;
+  flex: 1;
+}
+.planning dl {
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+.planning dd {
+  margin: 2px 0 8px;
+  overflow-wrap: anywhere;
+}
+.planning-status:not(:empty) {
+  border-inline-start: 3px solid var(--focus);
+  padding: 8px 12px;
+}
+.planning .confirm-delete {
+  margin-top: 12px;
+}
+.planning .technical {
+  font-family: ui-monospace, monospace;
+}
+@media (max-width: 600px) {
+  .planning-list li .planning-actions {
+    width: 100%;
+  }
+  .history-comparison {
+    flex-direction: column;
+  }
+}

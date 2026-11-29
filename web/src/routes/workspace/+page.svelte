@@ -172,6 +172,7 @@
             </select>
           {/if}
           {#if project}
+            <a href={"/planung?project=" + encodeURIComponent(project.id)}>Projektplanung öffnen</a>
             <dl><dt>Meine Rolle</dt><dd>{roleNames[project.role]}</dd></dl>
             {#if !project.canWrite}<p class="access-note">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
           {:else}

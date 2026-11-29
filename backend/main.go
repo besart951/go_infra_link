@@ -19,6 +19,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/billing"
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/editor"
+	"github.com/besart951/go_infra_link/backend/planning"
 	"github.com/besart951/go_infra_link/backend/projects"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -117,6 +118,7 @@ func run(ctx context.Context) error {
 		go billingStore.RunFixtureRecovery(ctx, signingKey)
 	}
 	editor.Store{Pool: pool}.Routes(mux, identity)
+	planning.Store{Pool: pool}.Routes(mux, identity)
 	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")

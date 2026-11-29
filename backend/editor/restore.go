@@ -1,0 +1,62 @@
+package editor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"strconv"
+)
+
+// RestoreTx adds a new revision containing the selected historical snapshot.
+func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, expected int64, operation string) (Change, error) {
+	var out Change
+	a, err := access.Scope(ctx, tx, token, project)
+	if err != nil {
+		return out, err
+	}
+	if !a.CanWrite {
+		return out, access.ErrDenied
+	}
+	var cursor int64
+	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
+		return out, err
+	}
+	var desired Row
+	err = tx.QueryRow(ctx, "SELECT row_after FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND cursor=$3", a.Tenant, project, entry).Scan(&desired)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, access.ErrDenied
+	}
+	if err != nil {
+		return out, err
+	}
+	var current Row
+	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3 FOR UPDATE", a.Tenant, project, desired.ID).Scan(&current.ID, &current.Kind, &current.ParentID, &current.Revision, &current.Values)
+	if err != nil {
+		return out, err
+	}
+	if expected != current.Revision {
+		return out, Conflict{current}
+	}
+	before, err := json.Marshal(current.Values)
+	if err != nil {
+		return out, err
+	}
+	desired.Revision = current.Revision + 1
+	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, desired.ID, desired.Values, desired.Revision)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		if desired.Kind == "bacnet" {
+			return out, Invalid{"softwareNumber"}
+		}
+		return out, Invalid{"designation"}
+	}
+	if err != nil {
+		return out, err
+	}
+	out = Change{desired, cursor + 1}
+	err = record(ctx, tx, a, out, Edit{RowID: desired.ID, Field: "@restore", Value: strconv.FormatInt(entry, 10), ExpectedRevision: expected, OperationID: operation}, string(before))
+	return out, err
+}

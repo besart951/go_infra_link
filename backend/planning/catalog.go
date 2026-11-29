@@ -1,0 +1,148 @@
+package planning
+
+import (
+	"context"
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/jackc/pgx/v5"
+)
+
+func manager(ctx context.Context, tx pgx.Tx, a access.Actor) (bool, error) {
+	var yes bool
+	err := tx.QueryRow(ctx, "SELECT administer FROM memberships WHERE tenant_id=$1 AND person_id=$2", a.Tenant, a.Person).Scan(&yes)
+	return yes, err
+}
+func catalogKind(ctx context.Context, tx pgx.Tx, tenant, id, want string) error {
+	if id == "" {
+		return nil
+	}
+	var kind string
+	err := tx.QueryRow(ctx, "SELECT kind FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2", tenant, id).Scan(&kind)
+	if err != nil {
+		return notFound(err)
+	}
+	if kind != want {
+		return access.ErrInput
+	}
+	return nil
+}
+func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, error) {
+	var out Result
+	yes, err := manager(ctx, tx, a)
+	if err != nil {
+		return out, err
+	}
+	if !yes {
+		return out, access.ErrDenied
+	}
+	var old Entry
+	if c.Action != "catalog.create" {
+		err = tx.QueryRow(ctx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2", a.Tenant, c.ID).Scan(&old.ID, &old.Kind, &old.Name, &old.Parent, &old.Notification, &old.Revision)
+		if err != nil {
+			return out, notFound(err)
+		}
+		if old.Revision != c.Revision {
+			return out, ErrConflict
+		}
+		c.Kind = old.Kind
+	}
+	if c.Action == "catalog.delete" {
+		var count int
+		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND (body->'assignment'->>'typeId'=$2::uuid::text OR body->'assignment'->>'alarmId'=$2::uuid::text))", a.Tenant, c.ID).Scan(&count)
+		if err != nil {
+			return out, err
+		}
+		if count > 0 {
+			return out, InUse{count}
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM planning_catalog WHERE tenant_id=$1 AND id=$2", a.Tenant, c.ID); err != nil {
+			return out, err
+		}
+		out = Result{c.ID, old.Revision + 1}
+		return out, history(ctx, tx, a, c.ID, "catalog", c.Action, out.Revision, old, nil)
+	}
+	if !textOK(c.Name) {
+		return out, access.ErrInput
+	}
+	switch c.Kind {
+	case "alarm_definition":
+		if err = catalogKind(ctx, tx, a.Tenant, c.Parent, "alarm_field"); err != nil {
+			return out, err
+		}
+		if err = catalogKind(ctx, tx, a.Tenant, c.Notification, "notification_class"); err != nil {
+			return out, err
+		}
+	case "device_type":
+		if err = catalogKind(ctx, tx, a.Tenant, c.Parent, "system_part"); err != nil {
+			return out, err
+		}
+		if c.Notification != "" {
+			return out, access.ErrInput
+		}
+	case "system_part", "alarm_field", "notification_class":
+		if c.Parent != "" || c.Notification != "" {
+			return out, access.ErrInput
+		}
+	default:
+		return out, access.ErrInput
+	}
+	if old.ID == "" {
+		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification).Scan(&out.ID, &out.Revision)
+	} else {
+		err = tx.QueryRow(ctx, "UPDATE planning_catalog SET name=$3,parent_id=NULLIF($4,'')::uuid,notification_id=NULLIF($5,'')::uuid,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, c.ID, c.Name, c.Parent, c.Notification).Scan(&out.ID, &out.Revision)
+	}
+	if err != nil {
+		return out, err
+	}
+	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision}
+	var before any
+	if old.ID != "" {
+		before = old
+	}
+	return out, history(ctx, tx, a, out.ID, "catalog", c.Action, out.Revision, before, updated)
+}
+
+func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, error) {
+	var out Result
+	var kind string
+	if err := tx.QueryRow(ctx, "SELECT kind FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, c.ID).Scan(&kind); err != nil {
+		return out, notFound(err)
+	}
+	if kind != "device" {
+		return out, access.ErrInput
+	}
+	if c.Parent != "" {
+		n, err := getNode(ctx, tx, a, c.Parent)
+		if err != nil {
+			return out, err
+		}
+		if n.Kind != "system" {
+			return out, access.ErrInput
+		}
+	}
+	if err := catalogKind(ctx, tx, a.Tenant, c.Type, "device_type"); err != nil {
+		return out, err
+	}
+	if err := catalogKind(ctx, tx, a.Tenant, c.Alarm, "alarm_definition"); err != nil {
+		return out, err
+	}
+	if c.Revision < 0 {
+		return out, access.ErrInput
+	}
+	old, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.ID)
+	if err != nil {
+		return out, err
+	}
+	if len(old) == 0 && c.Revision != 0 || len(old) > 0 && old[0].Revision != c.Revision {
+		return out, ErrConflict
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO device_assignments(tenant_id,project_id,device_id,system_id,type_id,alarm_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid)
+ ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, a.Project, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
+	if err != nil {
+		return out, err
+	}
+	var before any
+	if len(old) > 0 {
+		before = old[0]
+	}
+	return out, history(ctx, tx, a, c.ID, "assignment", c.Action, out.Revision, before, Assignment{c.ID, c.Parent, c.Type, c.Alarm, out.Revision})
+}

@@ -127,7 +127,7 @@ func newDemo(ctx context.Context, tx pgx.Tx, person string) (string, string, err
 	if err != nil {
 		return "", "", err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO memberships VALUES ($1,$2)", tenant, person); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO memberships(tenant_id,person_id,administer) VALUES ($1,$2,true)", tenant, person); err != nil {
 		return "", "", err
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", tenant, project, person)
@@ -185,6 +185,9 @@ type Actor struct {
 
 func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
 	return projectScope(ctx, tx, token, project, false)
+}
+func MembershipScope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
+	return projectScope(ctx, tx, token, project, true)
 }
 func projectScope(ctx context.Context, tx pgx.Tx, token, project string, changingSeats bool) (Actor, error) {
 	var actor Actor
