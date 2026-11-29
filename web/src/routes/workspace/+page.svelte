@@ -117,6 +117,7 @@
   <header>
     <div class="topbar">
       <span class="wordmark">InfraLink</span>
+      <a class="billing-nav" href="/abo">Abonnemente</a>
       {#if phase === "ready" && workspace}
         <div class="account">
           <span>{workspace.email}</span>
