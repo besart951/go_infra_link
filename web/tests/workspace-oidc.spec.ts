@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Workspace } from "../src/lib/workspace/api";
 
-async function signIn(page: Page, email: string, password: string) {
-  await page.getByRole("link", { name: /Anmelden/ }).click();
+async function signIn(page: Page, email: string, password: string, invited = false) {
+  if (invited) {
+    await expect(page).toHaveURL(/\/workspace$/);
+    await page.getByRole("button", { name: "Anmelden und Einladung annehmen" }).click();
+  } else {
+    await page.getByRole("link", { name: "Anmelden", exact: true }).click();
+  }
   await page.locator("input[name=login]").fill(email);
   await page.locator("input[name=password]").fill(password);
   const response = page.waitForResponse(
@@ -44,7 +49,7 @@ test("meldet zwei Konten über Dex an und öffnet die Einladung im richtigen Man
 
     const guestPage = await guest.newPage();
     await guestPage.goto(await link.inputValue());
-    const invited = await signIn(guestPage, guestEmail, password);
+    const invited = await signIn(guestPage, guestEmail, password, true);
     expect(invited.tenantId).toBe(owner.tenantId);
     expect(invited.projectId).toBe(project?.id);
     expect(invited.projects).toContainEqual({ ...project, role: invitedRole, canWrite });

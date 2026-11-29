@@ -14,22 +14,25 @@ const workspace: Workspace = {
   email: "planung@example.test",
 };
 
-test("leitet den Einstieg mit Einladung an die Anmeldung weiter", async ({ page }) => {
+test("übergibt die Einladung einmalig aus dem Fragment im POST-Body", async ({ page, baseURL }) => {
   await page.route("**/api/workspace", (route) => route.fulfill({ status: 401 }));
-  await page.goto("/?invite=ein%2Bmal");
-  await expect(page).toHaveURL(/\/workspace\?invite=ein%2Bmal$/);
-  await expect(page.getByRole("link", { name: "Anmelden und Einladung annehmen" })).toHaveAttribute(
-    "href",
-    "/api/auth/login?invite=ein%2Bmal",
-  );
+  await page.route("**/api/auth/invite-login", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ invite: "ein+mal" });
+    return route.fulfill({ json: { url: new URL("/provider-test", baseURL).href } });
+  });
+  await page.route("**/provider-test", (route) => route.fulfill({ body: "Testanmeldung" }));
+  await page.goto("/#invite=ein%2Bmal");
+  await expect(page).toHaveURL(/\/workspace$/);
+  await page.getByRole("button", { name: "Anmelden und Einladung annehmen" }).click();
+  await expect(page).toHaveURL(/\/provider-test$/);
 });
-
 test("öffnet das zugewiesene Projekt und erstellt eine Einladung mit der gewählten Rolle", async ({
   page,
   baseURL,
 }) => {
   await page.route("**/api/workspace", (route) => route.fulfill({ json: workspace }));
-  const url = new URL("/workspace?invite=synthetisch", baseURL).href;
+  const url = new URL("/workspace#invite=synthetisch", baseURL).href;
   await page.route("**/api/projects/raum/invitations", (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ email: "gast@example.test", role: "editor" });
@@ -128,4 +131,30 @@ test("zeigt bei einer Schreibsperre auch für Projektverantwortliche keine Einla
   await page.goto("/workspace");
   await expect(page.getByText("Dieses Projekt ist für Sie schreibgeschützt.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Person einladen" })).toHaveCount(0);
+});
+
+test("erklärt abgewiesene Anmeldungen und Einladungen auf Deutsch", async ({ page }) => {
+  await page.route("**/api/workspace", (route) => route.fulfill({ status: 401 }));
+  await page.goto("/workspace?error=login");
+  await expect(page.getByRole("link", { name: "Anmelden" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText(
+    "Die Anmeldung konnte nicht abgeschlossen werden.",
+  );
+  await page.goto("/workspace?error=invitation");
+  await expect(page.getByRole("link", { name: "Anmelden" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText(
+    "Die Einladung ist ungültig, abgelaufen oder gehört zu einem anderen Konto.",
+  );
+  await expect(page.getByRole("link", { name: "Anmelden" })).toBeVisible();
+});
+
+test("lässt nach Entzug des aktiven Mandanten den verbleibenden auswählen", async ({ page }) => {
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: { ...workspace, tenants: [atelier], tenantId: "", projectId: "", projects: [] },
+    }),
+  );
+  await page.goto("/workspace");
+  await page.getByLabel("Mandant", { exact: true }).selectOption(atelier.id);
+  await expect(page.getByRole("button", { name: "Wechseln" })).toBeEnabled();
 });

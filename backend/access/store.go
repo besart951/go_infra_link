@@ -117,7 +117,7 @@ func newDemo(ctx context.Context, tx pgx.Tx, person string) (string, string, err
 func accept(ctx context.Context, tx pgx.Tx, token []byte, email, person string) (string, string, error) {
 	var tenant, project, role, accepted, creator string
 	err := tx.QueryRow(ctx, `SELECT tenant_id::text,project_id::text,role,coalesce(accepted_by::text,''),creator_id::text
-   FROM invitations WHERE token_hash=$1 AND email=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, token, email).
+   FROM invitations WHERE token_hash=$1 AND email=$2 AND (recipient_id IS NULL OR recipient_id=$3) AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, token, email, person).
 		Scan(&tenant, &project, &role, &accepted, &creator)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrInvite
@@ -243,8 +243,19 @@ func (s Store) Invite(ctx context.Context, token, project, rawEmail, role string
 		if actor.Role != "owner" || !actor.CanWrite {
 			return ErrDenied
 		}
-		return tx.QueryRow(ctx, `INSERT INTO invitations(token_hash,tenant_id,project_id,creator_id,email,role,expires_at)
-   VALUES($1,$2,$3,$4,$5,$6,now()+interval '48 hours') RETURNING id::text`, Digest(secret), actor.Tenant, project, actor.Person, email, role).Scan(&id)
+		var recipients []string
+		if err := tx.QueryRow(ctx, "SELECT ARRAY(SELECT id::text FROM identities WHERE email=$1 LIMIT 2)", email).Scan(&recipients); err != nil {
+			return err
+		}
+		if len(recipients) > 1 {
+			return ErrInput
+		}
+		var recipient *string
+		if len(recipients) == 1 {
+			recipient = &recipients[0]
+		}
+		return tx.QueryRow(ctx, `INSERT INTO invitations(token_hash,tenant_id,project_id,creator_id,email,role,recipient_id,expires_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours') RETURNING id::text`, Digest(secret), actor.Tenant, project, actor.Person, email, role, recipient).Scan(&id)
 	})
 	return secret, id, err
 }

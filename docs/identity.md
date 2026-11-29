@@ -1,6 +1,6 @@
 # Sign-in and project access
 
-The entry URL opens the workspace. A first verified OpenID Connect identity without an invitation receives a personal demo company and project. A verified invitee joins the inviting project. Later sign-ins open the sole company or ask the person to select a company. The issuer and subject identify the account. The verified email binds an invitation at acceptance.
+The entry URL opens the workspace. A first verified OpenID Connect identity without an invitation receives a personal demo company and project. A verified invitee joins the inviting project. Later sign-ins open the sole company or ask the person to select a company. The issuer and subject identify the account. A known recipient is bound to their identity when invited. An ambiguous email is rejected. A new recipient is bound to their verified email on first acceptance. Invitation links carry the one-use credential in a fragment. The browser submits it in a same-origin request body. Project identifiers are globally unique, including across imports, so a stale browser tab cannot address a different company’s project after a tenant switch.
 
 Configure the API with `INFRALINK_PUBLIC_ORIGIN` (the browser origin), `INFRALINK_OIDC_ISSUER`, `INFRALINK_OIDC_CLIENT_ID` and `INFRALINK_OIDC_CLIENT_SECRET`. Register the exact callback `<public origin>/api/auth/callback`. Use HTTPS and proxy `/api` on the browser origin. The local harness also supports literal loopback HTTP origins. Keep client secrets in the deployment's secret store.
 

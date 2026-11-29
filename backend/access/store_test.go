@@ -61,6 +61,11 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 	if _, err = store.StartSession(ctx, identity("wrong"), Digest(invite)); !errors.Is(err, ErrInvite) {
 		t.Fatalf("invitation identity: %v", err)
 	}
+	alias := identity("bob")
+	alias.Subject = "another-subject"
+	if _, err = store.StartSession(ctx, alias, Digest(invite)); !errors.Is(err, ErrInvite) {
+		t.Fatalf("known recipient identity binding: %v", err)
+	}
 	joined := login("bob", invite)
 	again := workspace(login("bob", invite))
 	if len(again.Tenants) != 2 || again.TenantID != a.TenantID || again.ProjectID != a.ProjectID || !again.Projects[0].CanWrite {
@@ -123,6 +128,16 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 		if _, err = store.StartSession(ctx, identity("chris"), Digest(link)); !errors.Is(err, ErrInvite) {
 			t.Fatalf("invalid invitation: %v", err)
 		}
+	}
+	if _, err = store.Pool.Exec(ctx, "DELETE FROM memberships WHERE tenant_id=$1 AND person_id=$2", a.TenantID, actor.Person); err != nil {
+		t.Fatal(err)
+	}
+	remaining := workspace(joined)
+	if len(remaining.Tenants) != 1 || remaining.Tenants[0].ID != b.TenantID || remaining.TenantID != "" || len(remaining.Projects) != 0 {
+		t.Fatal("revoked active tenant")
+	}
+	if err = store.Select(ctx, joined, b.TenantID); err != nil {
+		t.Fatal(err)
 	}
 	for _, q := range []string{"UPDATE sessions SET expires_at=now() WHERE token_hash=$1", "DELETE FROM sessions WHERE token_hash=$1"} {
 		session := login("alice", "")

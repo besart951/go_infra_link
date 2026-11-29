@@ -6,6 +6,10 @@ CREATE TABLE identities (
     UNIQUE (issuer, subject)
 );
 
+CREATE INDEX identity_email ON identities(email);
+
+ALTER TABLE projects ADD CONSTRAINT project_global_id UNIQUE(id);
+
 CREATE TABLE memberships (
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     person_id uuid NOT NULL REFERENCES identities(id),
@@ -73,6 +77,7 @@ CREATE TABLE invitations (
     role text NOT NULL CHECK (role IN ('editor','reader')),
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
+    recipient_id uuid REFERENCES identities(id),
     accepted_by uuid REFERENCES identities(id),
     FOREIGN KEY (tenant_id,project_id) REFERENCES projects(tenant_id,id) ON DELETE CASCADE
 );

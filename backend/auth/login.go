@@ -67,12 +67,15 @@ func (a *App) Session(r *http.Request) string { return a.value(r, "session") }
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	state, browser, nonce, verifier := rand.Text(), rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 	var invite []byte
-	if raw := r.URL.Query().Get("invite"); raw != "" {
-		if len(raw) > 256 {
+	if r.Method == http.MethodPost {
+		var body struct {
+			Invite string `json:"invite"`
+		}
+		if err := Decode(w, r, &body); err != nil || body.Invite == "" || len(body.Invite) > 256 {
 			failure(w, access.ErrInvite)
 			return
 		}
-		invite = access.Digest(raw)
+		invite = access.Digest(body.Invite)
 	}
 	_, err := a.store.Pool.Exec(r.Context(), `WITH expired AS (DELETE FROM login_flows WHERE expires_at<=now())
  INSERT INTO login_flows(state_hash,browser_hash,nonce,verifier,invite_hash,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')`,
@@ -82,7 +85,12 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.cookie(w, "login", browser, 600)
-	http.Redirect(w, r, a.client.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	target := a.client.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
+	if invite != nil {
+		JSON(w, 200, map[string]string{"url": target})
+		return
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 func (a *App) callback(w http.ResponseWriter, r *http.Request) {
 	browser := a.value(r, "login")

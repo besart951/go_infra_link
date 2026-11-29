@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { replaceState } from "$app/navigation";
   import { onMount } from "svelte";
   import "@fontsource-variable/geist/wght.css";
   import "../project.css";
   import "$lib/workspace/workspace.css";
-  import { logout, readWorkspace, roleNames, selectTenant, WorkspaceError, type Workspace } from "$lib/workspace/api";
+  import { startInvitationLogin, logout, readWorkspace, roleNames, selectTenant, WorkspaceError, type Workspace } from "$lib/workspace/api";
   import InvitationForm from "$lib/workspace/InvitationForm.svelte";
 
   let workspace = $state.raw<Workspace | null>(null);
@@ -13,7 +14,18 @@
   let tenantChoice = $state("");
   let projectChoice = $state("");
   let inviteToken = $state("");
-  let loginPath = $derived(inviteToken ? `/api/auth/login?invite=${encodeURIComponent(inviteToken)}` : "/api/auth/login");
+  async function acceptInvitation() {
+    if (pending) return;
+    pending = true;
+    try {
+      const url = await startInvitationLogin(inviteToken);
+      window.location.assign(url);
+    } catch {
+      message = "Die Anmeldung zur Einladung konnte nicht gestartet werden. Bitte versuchen Sie es erneut.";
+      pending = false;
+    }
+  }
+  let needsTenant = $derived(workspace && workspace.tenants.length > 0 && !workspace.tenantId);
   let activeTenant = $derived(workspace?.tenants.find((entry) => entry.id === workspace?.tenantId));
   let project = $derived(workspace?.projects.find((entry) => entry.id === projectChoice));
 
@@ -70,7 +82,12 @@
 
   onMount(() => {
     const query = new URLSearchParams(window.location.search);
-    inviteToken = query.get("invite") ?? "";
+    inviteToken = new URLSearchParams(window.location.hash.slice(1)).get("invite") ?? "";
+    if (window.location.pathname === "/" || window.location.hash || query.has("invite")) {
+      query.delete("invite");
+      const search = query.toString();
+      replaceState("/workspace" + (search ? "?" + search : ""), {});
+    }
     if (query.get("error") === "invitation") {
       message = "Die Einladung ist ungültig, abgelaufen oder gehört zu einem anderen Konto. Bitte fordern Sie eine neue Einladung an.";
     } else if (query.get("error") === "login") {
@@ -105,14 +122,18 @@
       <p role="alert">Der Arbeitsbereich konnte nicht geladen werden.</p>
       <button type="button" onclick={refresh}>Erneut laden</button>
     {:else if phase === "signed-out"}
-      <a class="primary-link" href={loginPath} data-sveltekit-reload>{inviteToken ? "Anmelden und Einladung annehmen" : "Anmelden"}</a>
+      {#if inviteToken}
+        <button type="button" disabled={pending} onclick={acceptInvitation}>Anmelden und Einladung annehmen</button>
+      {:else}
+        <a class="primary-link" href="/api/auth/login" data-sveltekit-reload>Anmelden</a>
+      {/if}
     {:else if workspace}
       {#if inviteToken}
-        <a class="primary-link" href={loginPath} data-sveltekit-reload>Einladung annehmen</a>
+        <button type="button" disabled={pending} onclick={acceptInvitation}>Einladung annehmen</button>
       {/if}
       <div class="workspace-grid">
         <section class="workspace-panel" aria-labelledby="project-heading">
-          {#if workspace.tenants.length > 1}
+          {#if workspace.tenants.length > 1 || needsTenant}
             <form method="post" aria-label="Mandant wechseln" onsubmit={switchTenant}>
               <label for="tenant">Mandant</label>
               <div class="field-action">
@@ -140,7 +161,7 @@
             <dl><dt>Meine Rolle</dt><dd>{roleNames[project.role]}</dd></dl>
             {#if !project.canWrite}<p class="access-note">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
           {:else}
-            <p>{workspace.tenants.length > 1 && !workspace.tenantId ? "Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten." : "Für Ihr Konto ist kein Projekt freigegeben."}</p>
+            <p>{needsTenant ? "Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten." : "Für Ihr Konto ist kein Projekt freigegeben."}</p>
           {/if}
         </section>
         {#if project?.role === "owner" && project.canWrite}

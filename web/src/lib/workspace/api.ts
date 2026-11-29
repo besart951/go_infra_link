@@ -69,3 +69,14 @@ export async function createInvitation(
     throw new Error("invitation_invalid");
   return url.href;
 }
+
+export async function startInvitationLogin(invite: string) {
+  const response = await request("/api/auth/invite-login", { invite });
+  const data = await response.json();
+  if (typeof data?.url !== "string") throw new Error("login_url_invalid");
+  const url = new URL(data.url);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local))
+    throw new Error("login_url_invalid");
+  return url.href;
+}

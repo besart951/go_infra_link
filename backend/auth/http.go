@@ -58,6 +58,7 @@ func (a *App) Mutation(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *App) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/login", a.login)
+	mux.HandleFunc("POST /api/auth/invite-login", a.Mutation(a.login))
 	mux.HandleFunc("GET /api/auth/callback", a.callback)
 	mux.HandleFunc("POST /api/auth/logout", a.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		_, err := a.store.Pool.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", access.Digest(a.Session(r)))
@@ -124,7 +125,7 @@ func (a *App) Routes(mux *http.ServeMux) {
 			failure(w, err)
 			return
 		}
-		JSON(w, 201, map[string]string{"url": a.config.Origin + "/workspace?invite=" + secret, "id": id})
+		JSON(w, 201, map[string]string{"url": a.config.Origin + "/workspace#invite=" + secret, "id": id})
 	}))
 	mux.HandleFunc("POST /api/projects/{id}/invitations/{invite}/revoke", a.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		if err := a.store.RevokeInvitation(r.Context(), a.Session(r), r.PathValue("id"), r.PathValue("invite")); err != nil {
