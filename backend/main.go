@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/auth"
+	"github.com/besart951/go_infra_link/backend/billing"
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/projects"
@@ -101,6 +103,11 @@ func run(ctx context.Context) error {
 		return err
 	}
 	identity.Routes(mux)
+	billingFixture := preview && os.Getenv("INFRALINK_BILLING_FIXTURE") == "1"
+	if billingFixture && (!strings.HasPrefix(os.Getenv("INFRALINK_PUBLIC_ORIGIN"), "http://127.0.0.1:") || !strings.HasPrefix(addr, "127.0.0.1:")) {
+		return errors.New("local billing fixtures require loopback web and API origins")
+	}
+	billing.Store{Pool: pool}.Routes(mux, identity, billingFixture, billing.FixtureKey(os.Getenv("INFRALINK_BILLING_FIXTURE_SEED")))
 	editor.Store{Pool: pool}.Routes(mux, identity)
 	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

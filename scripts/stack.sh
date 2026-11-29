@@ -59,6 +59,9 @@ export INFRALINK_LISTEN="127.0.0.1:$api_port"
 export INFRALINK_API_ORIGIN="http://$INFRALINK_LISTEN"
 export INFRALINK_WEB_URL="http://127.0.0.1:$web_port"
 export INFRALINK_DEV_PREVIEW=1
+export INFRALINK_BILLING_FIXTURE=1
+export INFRALINK_BILLING_FIXTURE_SEED
+INFRALINK_BILLING_FIXTURE_SEED=$(openssl rand -hex 32)
 source scripts/dex-fixture.sh
 for ((i=0; i<60; i++)); do
   if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then break; fi
