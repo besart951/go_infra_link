@@ -28,7 +28,7 @@ func TestPostgresProject(t *testing.T) {
 	}
 	ctx := context.Background()
 	config, err := pgxpool.ParseConfig(url)
-	if err != nil || config.ConnConfig.Database != "infralink_test" {
+	if err != nil || !localFixtureTarget(config, "infralink_test") {
 		t.Fatal("expected disposable infralink_test database")
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, config)
@@ -61,5 +61,19 @@ func TestPostgresProject(t *testing.T) {
 	w = request()
 	if w.Code != 503 || w.Body.String() != "{\"code\":\"project_unavailable\"}\n" {
 		t.Fatalf("unexpected error response: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestFixtureTarget(t *testing.T) {
+	for _, host := range []string{"db.example", "127.0.0.1"} {
+		for _, name := range []string{"production", "infralink_test"} {
+			config, err := pgxpool.ParseConfig("postgres://" + host + "/" + name + "?sslmode=disable")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := localFixtureTarget(config, "infralink_test"); got != (host == "127.0.0.1" && name == "infralink_test") {
+				t.Fatalf("unexpected fixture decision for %s/%s", host, name)
+			}
+		}
 	}
 }

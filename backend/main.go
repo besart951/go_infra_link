@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -53,20 +54,33 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func localFixtureTarget(config *pgxpool.Config, name string) bool {
+	c := config.ConnConfig
+	ip := net.ParseIP(c.Host)
+	return ip != nil && ip.IsLoopback() && c.Database == name && len(c.Fallbacks) == 0
+}
+
 func run(ctx context.Context) error {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		return errors.New("DATABASE_URL is required")
 	}
-	pool, err := pgxpool.New(ctx, url)
+	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return errors.New("database configuration is invalid")
+	}
+	preview := os.Getenv("INFRALINK_DEV_PREVIEW") == "1"
+	if preview && !localFixtureTarget(config, "infralink_dev") && !localFixtureTarget(config, "infralink_test") {
+		return errors.New("preview requires a loopback fixture database and sslmode=disable")
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return errors.New("database connection failed")
 	}
 	defer pool.Close()
 	if err := db.Migrate(ctx, pool); err != nil {
 		return errors.New("database migration failed")
 	}
-	preview := os.Getenv("INFRALINK_DEV_PREVIEW") == "1"
 	if preview {
 		if err := projects.SeedPreview(ctx, pool); err != nil {
 			return errors.New("preview initialization failed")

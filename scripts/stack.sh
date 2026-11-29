@@ -59,6 +59,10 @@ for ((i=0; i<60; i++)); do
   if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then break; fi
   sleep 1
 done
+if ! docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then
+  echo "PostgreSQL did not become ready." >&2
+  exit 1
+fi
 if [[ "$mode" == smoke ]]; then
   INFRALINK_TEST_DATABASE_URL="$DATABASE_URL" go -C backend test -count=1 ./...
 fi
@@ -68,7 +72,7 @@ api=$!
 wait_http() {
   for ((i=0; i<60; i++)); do
     kill -0 "$2" || return 1
-    if curl --fail --silent --output /dev/null "$1"; then return 0; fi
+    if curl --connect-timeout 1 --max-time 2 --fail --silent --output /dev/null "$1"; then return 0; fi
     sleep 1
   done
   echo "Service did not become ready at $1" >&2
