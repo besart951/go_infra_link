@@ -48,6 +48,9 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, desired.ID, desired.Values, desired.Revision)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
+		if desired.Kind == "bacnet" {
+			return out, Invalid{"softwareNumber"}
+		}
 		return out, Invalid{"designation"}
 	}
 	if err != nil {

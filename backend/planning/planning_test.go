@@ -35,6 +35,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 	project := ws.ProjectID
 	change := func(c Change) Result {
 		t.Helper()
+		c.Operation = rand.Text()
 		r, err := store.Change(ctx, owner, project, c)
 		if err != nil {
 			t.Fatalf("%s: %v", c.Action, err)
@@ -56,11 +57,11 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 	if err != nil || len(state.Nodes) != 2 {
 		t.Fatalf("linked subtree: %v %+v", err, state.Nodes)
 	}
-	if _, err = store.Change(ctx, foreign, other.ProjectID, Change{Action: "node.update", ID: moved.ID, Name: "fremd", Revision: moved.Revision}); !errors.Is(err, access.ErrDenied) {
+	if _, err = store.Change(ctx, foreign, other.ProjectID, Change{Operation: rand.Text(), Action: "node.update", ID: moved.ID, Name: "fremd", Revision: moved.Revision}); !errors.Is(err, access.ErrDenied) {
 		t.Fatal("foreign facility")
 	}
 	var used InUse
-	if _, err = store.Change(ctx, owner, project, Change{Action: "node.delete", ID: moved.ID, Revision: moved.Revision}); !errors.As(err, &used) || used.Count != 1 {
+	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "node.delete", ID: moved.ID, Revision: moved.Revision}); !errors.As(err, &used) || used.Count != 1 {
 		t.Fatal("children not identified", err)
 	}
 	cat := func(kind, name, parent, notification string) Result {
@@ -87,7 +88,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 		}
 	}
 	change(Change{Action: "device.assign", ID: device.ID, Parent: system.ID, Type: typ.ID, Alarm: alarm.ID})
-	if _, err = store.Change(ctx, owner, project, Change{Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) || used.Count != 1 {
+	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) || used.Count != 1 {
 		t.Fatal("usage missing", err)
 	}
 	capture := TemplateCommand{Action: "capture", Device: device.ID, Name: "Temperatursensor", Operation: rand.Text()}

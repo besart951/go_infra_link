@@ -186,6 +186,9 @@ type Actor struct {
 func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
 	return projectScope(ctx, tx, token, project, false)
 }
+func MembershipScope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
+	return projectScope(ctx, tx, token, project, true)
+}
 func projectScope(ctx context.Context, tx pgx.Tx, token, project string, changingSeats bool) (Actor, error) {
 	var actor Actor
 	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions

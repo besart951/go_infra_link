@@ -101,6 +101,7 @@ export class PlanningSession {
   busy = $state(false);
   message = $state("");
   private path: string;
+  private readonly unconfirmed = new Map<string, string>();
   constructor(readonly id: string) {
     this.path = "/api/projects/" + encodeURIComponent(id);
   }
@@ -134,13 +135,22 @@ export class PlanningSession {
     if (this.busy || !this.canWrite) return null;
     this.busy = true;
     this.message = "";
+    const key = route + "/" + JSON.stringify(payload);
+    const operationId =
+      this.unconfirmed.get(key) ??
+      ("operationId" in payload && typeof payload.operationId === "string"
+        ? payload.operationId
+        : crypto.randomUUID());
+    this.unconfirmed.set(key, operationId);
     try {
-      const result = await request<Result>(this.path + "/" + route, payload);
+      const result = await request<Result>(this.path + "/" + route, { ...payload, operationId });
+      this.unconfirmed.delete(key);
       await this.load();
       this.message = "Änderung gespeichert.";
       return result;
     } catch (error) {
       if (error instanceof PlanningError) {
+        if (error.status < 500) this.unconfirmed.delete(key);
         if (error.code === "in_use" || error.code === "referenced") {
           this.message = error.count
             ? `Der Eintrag wird ${error.count}-mal verwendet. Entfernen Sie zuerst seine Zuordnungen.`

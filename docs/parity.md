@@ -26,3 +26,10 @@ Existing workspace changes can be staged for explicit batch save. The new pilot 
 The earlier public InfraLink rules have an Apache 2.0 attribution in CLinks. Verify the specific file's provenance, license and notice obligations before importing it. The baseline is a behavioural reference for the rewrite. Keep customer workbooks, credentials and private source out of public test evidence.
 
 Record successful test or PR links on #54 and the corresponding implementation issue for each verified row. An entry in this table describes an acceptance case until its test passes.
+
+## Implemented workflows
+
+- Project participation, phase rules and first-login isolation use the [company-scope database tests](../backend/access/store_test.go) and [four-browser collaboration checks](../web/tests/live-editor.spec.ts).
+- The [editor tests](../backend/editor/editor_test.go) and [delivery tests](../backend/editor/delivery_test.go) check duplicate BACnet text, operation replay, conflict revisions and access revocation.
+- The [planning integration checks](../backend/planning/planning_test.go) cover project creation, shared facility moves, catalogue and alarm usage, immutable device templates, BACnet references and revision-checked restoration. The [planning browser flow](../web/tests/planning.spec.ts) exercises the project entry point.
+- The [billing checks](../backend/billing/store_test.go) and [paid pilot browser tests](../web/tests/billing.spec.ts) exercise the agreed local fixture scope for all four plans.

@@ -60,6 +60,7 @@ type State struct {
 	Templates   []Template   `json:"templates"`
 }
 type Change struct {
+	Operation    string `json:"operationId"`
 	Action       string `json:"action"`
 	ID           string `json:"id"`
 	Kind         string `json:"kind"`
@@ -104,7 +105,7 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 			return err
 		}
 		out.CanManage = out.CanManage && a.CanWrite
-		out.Nodes, err = collect[Node](ctx, tx, "SELECT "+nodeFields+" FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind,name,id", a.Tenant, project)
+		out.Nodes, err = collect[Node](ctx, tx, `SELECT f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.project_id=$2 ORDER BY f.kind,f.name,f.id`, a.Tenant, project)
 		if err != nil {
 			return err
 		}
@@ -157,7 +158,11 @@ func history(ctx context.Context, tx pgx.Tx, a access.Actor, id, kind, action st
 func (s Store) Change(ctx context.Context, token, project string, c Change) (Result, error) {
 	var out Result
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		a, err := access.Scope(ctx, tx, token, project)
+		resolve := access.Scope
+		if c.Action == "project.create" {
+			resolve = access.MembershipScope
+		}
+		a, err := resolve(ctx, tx, token, project)
 		if err != nil {
 			return err
 		}
@@ -167,33 +172,44 @@ func (s Store) Change(ctx context.Context, token, project string, c Change) (Res
 		if err = lockStructure(ctx, tx, a.Tenant); err != nil {
 			return err
 		}
-		switch c.Action {
-		case "project.create":
-			yes, err := manager(ctx, tx, a)
-			if err != nil {
-				return err
-			}
-			if !yes {
-				return access.ErrDenied
-			}
-			if !textOK(c.Name) {
-				return access.ErrInput
-			}
-			if err = tx.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),$2) RETURNING id::text", a.Tenant, c.Name).Scan(&out.ID); err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", a.Tenant, out.ID, a.Person)
-			out.Revision = 1
-		case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
-			out, err = nodeChange(ctx, tx, token, a, c)
-		case "catalog.create", "catalog.update", "catalog.delete":
-			out, err = catalogChange(ctx, tx, a, c)
-		case "device.assign":
-			out, err = assign(ctx, tx, a, c)
-		default:
-			return access.ErrInput
-		}
+		out, err = idempotent(ctx, tx, a, c.Operation, c, func() (Result, error) { return applyChange(ctx, tx, token, a, c) })
 		return err
 	})
 	return out, notFound(err)
+}
+func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c Change) (Result, error) {
+	var out Result
+	var err error
+	switch c.Action {
+	case "project.create":
+		var yes bool
+		yes, err = manager(ctx, tx, a)
+		if err != nil {
+			return out, err
+		}
+		if !yes {
+			return out, access.ErrDenied
+		}
+		if !textOK(c.Name) {
+			return out, access.ErrInput
+		}
+		if err = tx.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),$2) RETURNING id::text", a.Tenant, c.Name).Scan(&out.ID); err != nil {
+			return out, err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", a.Tenant, out.ID, a.Person)
+		out.Revision = 1
+		if err == nil {
+			a.Project = out.ID
+			err = history(ctx, tx, a, out.ID, "project", c.Action, 1, nil, map[string]string{"name": c.Name})
+		}
+	case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
+		out, err = nodeChange(ctx, tx, token, a, c)
+	case "catalog.create", "catalog.update", "catalog.delete":
+		out, err = catalogChange(ctx, tx, a, c)
+	case "device.assign":
+		out, err = assign(ctx, tx, a, c)
+	default:
+		return out, access.ErrInput
+	}
+	return out, err
 }

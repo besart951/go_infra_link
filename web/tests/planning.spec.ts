@@ -35,7 +35,30 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   const path = "/api/projects/" + project.id;
   await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
   await expect(page.getByRole("heading", { name: "Gebäude und Anlagen" })).toBeVisible();
-  await add(page, "building", "Haus Nord");
+  let original = "";
+  await page.route(
+    "**" + path + "/planning",
+    async (route) => {
+      original = route.request().postDataJSON().operationId;
+      expect(original).toMatch(/^[-a-f0-9]{36}$/);
+      const persisted = await route.fetch();
+      expect(persisted.ok()).toBe(true);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Strukturelement erstellen" }).click();
+  const initialForm = page.getByRole("form", { name: "Eintrag bearbeiten" });
+  await initialForm.getByLabel("Name", { exact: true }).fill("Haus Nord");
+  await initialForm.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status")).toContainText("nicht bestätigt");
+  const repeat = page.waitForRequest(
+    (req) => new URL(req.url()).pathname === path + "/planning" && req.method() === "POST",
+  );
+  await initialForm.getByRole("button", { name: "Speichern" }).click();
+  expect((await repeat).postDataJSON().operationId).toBe(original);
+  await expect(initialForm).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Haus Nord" })).toHaveCount(1);
   await add(page, "building", "Haus Süd");
   await add(page, "cabinet", "Schrank Mitte", { label: "Gebäude", name: "Haus Nord" });
   await page.getByRole("button", { name: "Schrank Mitte bearbeiten" }).click();

@@ -47,7 +47,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	if c.Action == "catalog.delete" {
 		var count int
-		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))", a.Tenant, c.ID).Scan(&count)
+		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND (body->'assignment'->>'typeId'=$2::uuid::text OR body->'assignment'->>'alarmId'=$2::uuid::text))", a.Tenant, c.ID).Scan(&count)
 		if err != nil {
 			return out, err
 		}

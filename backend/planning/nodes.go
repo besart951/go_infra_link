@@ -50,6 +50,10 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 			return result, ErrConflict
 		}
 	}
+	prior, err := nodeViews(ctx, tx, a.Tenant, old.ID)
+	if err != nil {
+		return result, err
+	}
 	if c.Action == "node.link" || c.Action == "node.unlink" {
 		dest, err := access.Scope(ctx, tx, token, c.Project)
 		if err != nil {
@@ -89,7 +93,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 		if err != nil {
 			return result, err
 		}
-		return result, history(ctx, tx, a, old.ID, "link", c.Action, result.Revision, nil, map[string]string{"projectId": c.Project})
+		return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 	}
 	if old.ID != "" {
 		if err = subtreeRights(ctx, tx, token, a, old.ID); err != nil {
@@ -98,7 +102,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 	}
 	if c.Action == "node.delete" {
 		var count int
-		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND parent_id=$2)+(SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND system_id=$2)", a.Tenant, old.ID).Scan(&count)
+		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND parent_id=$2)+(SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND system_id=$2)+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND body->'assignment'->>'systemId'=$2::uuid::text)", a.Tenant, old.ID).Scan(&count)
 		if err != nil {
 			return result, err
 		}
@@ -109,7 +113,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 			return result, err
 		}
 		result = Result{old.ID, old.Revision + 1}
-		return result, history(ctx, tx, a, old.ID, "facility", c.Action, result.Revision, old, nil)
+		return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 	}
 	kind := c.Kind
 	if old.ID != "" {
@@ -160,13 +164,5 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 			return result, InUse{1}
 		}
 	}
-	n, err := getNode(ctx, tx, a, result.ID)
-	if err != nil {
-		return result, err
-	}
-	var before any
-	if old.ID != "" {
-		before = old
-	}
-	return result, history(ctx, tx, a, result.ID, "facility", c.Action, result.Revision, before, n)
+	return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 }

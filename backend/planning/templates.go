@@ -124,6 +124,9 @@ func capture(ctx context.Context, tx pgx.Tx, a access.Actor, c TemplateCommand) 
 		return out, err
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO template_versions VALUES($1,$2,$3,$4,$5)", a.Tenant, a.Project, out.ID, out.Revision, body)
+	if err == nil {
+		err = history(ctx, tx, a, out.ID, "template", "template.capture", out.Revision, map[string]int{"version": c.Version}, map[string]any{"version": out.Revision, "name": c.Name})
+	}
 	return out, err
 }
 func applyTemplate(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c TemplateCommand) (Result, error) {

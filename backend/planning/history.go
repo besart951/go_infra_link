@@ -80,11 +80,10 @@ func (s Store) Restore(ctx context.Context, token, project string, c Restoration
 			if kind != "facility" {
 				return Result{}, access.ErrInput
 			}
-			restored, err := nodeChange(ctx, tx, token, a, Change{Action: "node.update", ID: node.ID, Kind: node.Kind, Name: node.Name, Address: node.Address, Parent: node.Parent, Revision: c.Revision})
+			restored, err := nodeChange(ctx, tx, token, a, Change{Action: "node.restore", ID: node.ID, Kind: node.Kind, Name: node.Name, Address: node.Address, Parent: node.Parent, Revision: c.Revision})
 			if err != nil {
 				return restored, err
 			}
-			_, err = tx.Exec(ctx, "UPDATE planning_history SET operation='node.restore' WHERE tenant_id=$1 AND project_id=$2 AND entity_id=$3 AND revision=$4 AND operation='node.update'", a.Tenant, project, node.ID, restored.Revision)
 			return restored, err
 		})
 		return err
