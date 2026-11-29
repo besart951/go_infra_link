@@ -4,6 +4,21 @@
     <meta charset="utf-8" />
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Remove invitation credentials before the router reads the initial URL.
+      (() => {
+        const url = new URL(window.location.href);
+        if (url.pathname !== "/" && url.pathname !== "/workspace") return;
+        const invite = new URLSearchParams(url.hash.slice(1)).get("invite");
+        if (invite) window.infralinkInvite = invite;
+        if (url.pathname === "/" || invite !== null || url.searchParams.has("invite")) {
+          url.pathname = "/workspace";
+          url.hash = "";
+          url.searchParams.delete("invite");
+          history.replaceState(history.state, "", url);
+        }
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body>

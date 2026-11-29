@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { replaceState } from "$app/navigation";
   import { onMount } from "svelte";
   import "@fontsource-variable/geist/wght.css";
   import "../project.css";
@@ -82,12 +81,9 @@
 
   onMount(() => {
     const query = new URLSearchParams(window.location.search);
-    inviteToken = new URLSearchParams(window.location.hash.slice(1)).get("invite") ?? "";
-    if (window.location.pathname === "/" || window.location.hash || query.has("invite")) {
-      query.delete("invite");
-      const search = query.toString();
-      replaceState("/workspace" + (search ? "?" + search : ""), {});
-    }
+    const initial = window as Window & { infralinkInvite?: string };
+    inviteToken = initial.infralinkInvite ?? "";
+    delete initial.infralinkInvite;
     if (query.get("error") === "invitation") {
       message = "Die Einladung ist ungültig, abgelaufen oder gehört zu einem anderen Konto. Bitte fordern Sie eine neue Einladung an.";
     } else if (query.get("error") === "login") {
