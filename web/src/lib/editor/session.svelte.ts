@@ -46,10 +46,11 @@ export const objectTypes = [
 ];
 
 export function validation(field: Field, value: string) {
-  if (field === "softwareNumber" && (!/^\d+$/.test(value) || Number(value) > 65535))
+  if (field === "softwareNumber" && (!/^(?:0|[1-9]\d*)$/.test(value) || Number(value) > 65535))
     return "Geben Sie eine ganze Zahl von 0 bis 65535 ein.";
-  if (!value || value !== value.trim() || [...value].length > 160)
-    return "Geben Sie 1 bis 160 Zeichen ohne Leerzeichen am Anfang oder Ende ein.";
+  const limit = field === "fixedText" ? 250 : 160;
+  if (!value || value !== value.trim() || [...value].length > limit || /\p{Cc}/u.test(value))
+    return `Geben Sie 1 bis ${limit} Zeichen ohne Steuerzeichen oder äussere Leerzeichen ein.`;
   return "";
 }
 export class ProjectSession {

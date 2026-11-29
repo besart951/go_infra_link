@@ -20,15 +20,20 @@
     operation = null;
   }
 
-  function discard() {
+  function finishDraft(trigger?: HTMLElement) {
+    if (trigger && document.activeElement === trigger) document.getElementById(fieldId)?.focus();
     draft = null;
+  }
+
+  function discard(trigger?: HTMLElement) {
+    if (pending) return;
+    finishDraft(trigger);
     operation = null;
     message = "";
     invalid = false;
-    document.getElementById(fieldId)?.focus();
   }
 
-  async function confirm(overwrite = false) {
+  async function confirm(overwrite = false, trigger?: HTMLElement) {
     if (!draft || pending || !editable || (conflict && !overwrite && !operation)) return;
     if (session.status !== "live") {
       message = "Der Entwurf bleibt bis zur nächsten Verbindung erhalten.";
@@ -36,7 +41,7 @@
     }
     const error = validation(field, draft.value);
     if (error) { invalid = true; message = error; return; }
-    if (!operation && current === draft.value) { draft = null; message = "Gespeichert."; return; }
+    if (!operation && current === draft.value) { finishDraft(trigger); message = "Gespeichert."; return; }
     if (overwrite) operation = null;
     operation ??= { rowId: row.id, field, value: draft.value, expectedRevision: row.revision, operationId: crypto.randomUUID() };
     pending = true;
@@ -45,7 +50,7 @@
       const result = await session.save(operation);
       operation = null;
       if (result === "saved") {
-        draft = null;
+        finishDraft(trigger);
         message = "Gespeichert.";
       } else if (result === "invalid") {
         invalid = true;
@@ -68,9 +73,11 @@
     if (event.key === "Enter" || event.key === "Tab") {
       if (event.key === "Enter") event.preventDefault();
       if (event.key === "Tab" && draft && event.target instanceof HTMLElement) {
-        const table = event.target.closest("table");
-        const cells = Array.from(table?.querySelectorAll<HTMLElement>("td input, td select") ?? []);
-        const next = cells[cells.indexOf(event.target) + (event.shiftKey ? -1 : 1)];
+        const region = event.target.closest(".live-editor");
+        const cells = Array.from(region?.querySelectorAll<HTMLElement>("td input, td select") ?? []);
+        const index = cells.indexOf(event.target);
+        const candidates = event.shiftKey ? cells.slice(0, index).reverse() : cells.slice(index + 1);
+        const next = candidates.find((cell) => !cell.matches(':disabled, [readonly], [aria-disabled="true"]'));
         if (next) { event.preventDefault(); next.focus(); }
       }
       void confirm();
@@ -81,9 +88,20 @@
 {#if editable || draft}
   <label class="cell-label" for={fieldId}>{label}</label>
   {#if field === "softwareType"}
-    <select id={fieldId} value={value} disabled={!editable || pending}
+    <select id={fieldId} value={value} aria-disabled={!editable || pending}
+      onpointerdown={(event) => { if (!editable || pending) event.preventDefault(); }}
+      onkeydown={(event) => {
+        if (!editable || pending) {
+          if (event.key === "Tab") keydown(event);
+          else event.preventDefault();
+        }
+      }}
       aria-invalid={invalid} aria-describedby={message || conflict ? fieldId + "-note" : undefined}
-      onchange={(event) => { change(event.currentTarget.value); void confirm(); }}>
+      onchange={(event) => {
+        if (!editable || pending) { event.currentTarget.value = value; return; }
+        change(event.currentTarget.value);
+        void confirm();
+      }}>
       {#each objectTypes as type (type)}<option value={type}>{type}</option>{/each}
     </select>
   {:else}
@@ -101,11 +119,11 @@
   {#if draft}
     <div class="cell-actions">
       {#if editable}
-        <button type="button" disabled={pending || session.status !== "live"} onclick={() => confirm(conflict)}>
+        <button type="button" aria-disabled={pending || session.status !== "live"} onclick={(event) => confirm(conflict, event.currentTarget)}>
           {conflict ? "Entwurf übernehmen" : "Speichern"}
         </button>
       {/if}
-      <button type="button" class="secondary" disabled={pending} onclick={discard}>
+      <button type="button" class="secondary" disabled={pending} onclick={(event) => discard(event.currentTarget)}>
         {conflict ? "Serverstand übernehmen" : "Verwerfen"}
       </button>
     </div>

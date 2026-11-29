@@ -75,7 +75,10 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await expect(owner.getByText("Bestätigter Serverwert", { exact: true })).toBeVisible();
     await expect(myName).toHaveValue("Mein lokaler Entwurf");
     await expect(myName).toBeFocused();
-    await owner.getByRole("button", { name: "Entwurf übernehmen" }).click();
+    const overwrite = owner.getByRole("button", { name: "Entwurf übernehmen" });
+    await overwrite.focus();
+    await overwrite.press("Enter");
+    await expect(myName).toBeFocused();
     await expect(otherName).toHaveValue("Mein lokaler Entwurf");
 
     const number = cell(editor, bacnet.id, "softwareNumber");
