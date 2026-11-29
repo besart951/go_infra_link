@@ -1,6 +1,6 @@
 # InfraLink rebuild master plan
 
-InfraLink is a standalone SaaS for planning building automation. Build it in this repository as a separate Go API and worker, PostgreSQL database and SvelteKit 5 app. Use the current CLinks InfraLink workflows and contracts as reference material for migration and parity. Record the source revision in the parity inventory before implementation. The destination repository is public. Use synthetic fixtures and build new code here. Check publication rights before carrying source or assets into this repository.
+InfraLink is a standalone SaaS for planning building automation. Build it in this repository as a separate Go API and worker, PostgreSQL database and SvelteKit 5 app. Use the current CLinks InfraLink workflows and contracts as reference material for migration and parity. The [parity inventory](parity.md) pins the source revision and lists the pilot and migration cases. The destination repository is public. Use synthetic fixtures and build new code here. Check publication rights before carrying source or assets into this repository.
 
 ## Release outcomes
 
