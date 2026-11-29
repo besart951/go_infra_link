@@ -1,0 +1,277 @@
+// Package access owns identities, active company selection and project permissions.
+package access
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"net/mail"
+	"strings"
+)
+
+var ErrSession = errors.New("session_required")
+var ErrDenied = errors.New("access_denied")
+var ErrInput = errors.New("invalid_input")
+var ErrInvite = errors.New("invitation_invalid")
+
+func Digest(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
+
+type Store struct{ Pool *pgxpool.Pool }
+type Identity struct{ Issuer, Subject, Email string }
+
+type Tenant struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type Project struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	CanWrite bool   `json:"canWrite"`
+}
+type Workspace struct {
+	Email     string    `json:"email"`
+	TenantID  string    `json:"tenantId"`
+	ProjectID string    `json:"projectId"`
+	Tenants   []Tenant  `json:"tenants"`
+	Projects  []Project `json:"projects"`
+}
+
+func emailAddress(raw string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	a, err := mail.ParseAddress(email)
+	if err != nil || a.Address != email || len(email) > 254 {
+		return "", ErrInput
+	}
+	return email, nil
+}
+
+// StartSession binds an externally verified identity and consumes its invitation atomically.
+// The identity upsert serializes simultaneous first logins for the same subject.
+func (s Store) StartSession(ctx context.Context, who Identity, invite []byte) (string, error) {
+	email, err := emailAddress(who.Email)
+	if err != nil || who.Issuer == "" || who.Subject == "" {
+		return "", ErrInput
+	}
+	token := rand.Text()
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		var person string
+		var firstLogin bool
+		err := tx.QueryRow(ctx, `INSERT INTO identities(issuer,subject,email) VALUES ($1,$2,$3)
+   ON CONFLICT (issuer,subject) DO UPDATE SET email=excluded.email RETURNING id::text, old.id IS NULL`, who.Issuer, who.Subject, email).Scan(&person, &firstLogin)
+		if err != nil {
+			return err
+		}
+		var tenant, project string
+		if len(invite) > 0 {
+			tenant, project, err = accept(ctx, tx, invite, email, person)
+		} else {
+			var choices []string
+			err = tx.QueryRow(ctx, "SELECT ARRAY(SELECT tenant_id::text FROM memberships WHERE person_id=$1 ORDER BY tenant_id)", person).Scan(&choices)
+			if err == nil {
+				switch len(choices) {
+				case 0:
+					// Only a newly created identity may receive a personal demo. A user who
+					// lost all memberships must not regain access to any former company.
+					if firstLogin {
+						tenant, project, err = newDemo(ctx, tx, person)
+					}
+				case 1:
+					tenant = choices[0]
+				}
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM sessions WHERE expires_at<=now()"); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,person_id,tenant_id,project_id,expires_at)
+    VALUES ($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,now()+interval '12 hours')`, Digest(token), person, tenant, project)
+		return err
+	})
+	return token, err
+}
+
+func newDemo(ctx context.Context, tx pgx.Tx, person string) (string, string, error) {
+	var tenant, project string
+	err := tx.QueryRow(ctx, "INSERT INTO tenants(id,name,is_demo) VALUES(gen_random_uuid(),'Mein Demobüro',true) RETURNING id::text").Scan(&tenant)
+	if err != nil {
+		return "", "", err
+	}
+	err = tx.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),'Schulhaus Sonnenrain') RETURNING id::text", tenant).Scan(&project)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO memberships VALUES ($1,$2)", tenant, person); err != nil {
+		return "", "", err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", tenant, project, person)
+	return tenant, project, err
+}
+
+func accept(ctx context.Context, tx pgx.Tx, token []byte, email, person string) (string, string, error) {
+	var tenant, project, role, accepted, creator string
+	err := tx.QueryRow(ctx, `SELECT tenant_id::text,project_id::text,role,coalesce(accepted_by::text,''),creator_id::text
+   FROM invitations WHERE token_hash=$1 AND email=$2 AND (recipient_id IS NULL OR recipient_id=$3) AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, token, email, person).
+		Scan(&tenant, &project, &role, &accepted, &creator)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrInvite
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var permitted bool
+	if accepted != "" {
+		if accepted != person {
+			return "", "", ErrInvite
+		}
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_access WHERE tenant_id=$1 AND project_id=$2 AND person_id=$3)", tenant, project, person).Scan(&permitted)
+	} else {
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_access WHERE tenant_id=$1 AND project_id=$2 AND person_id=$3 AND role='owner' AND can_write)", tenant, project, creator).Scan(&permitted)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if !permitted {
+		return "", "", ErrInvite
+	}
+	if accepted == "" {
+		if _, err = tx.Exec(ctx, "INSERT INTO memberships VALUES ($1,$2) ON CONFLICT DO NOTHING", tenant, person); err != nil {
+			return "", "", err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", tenant, project, person, role); err != nil {
+			return "", "", err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE invitations SET accepted_by=$2 WHERE token_hash=$1", token, person); err != nil {
+			return "", "", err
+		}
+	}
+	return tenant, project, nil
+}
+
+// Actor is the scope of one authorized operation inside its caller's transaction.
+type Actor struct {
+	Person, Tenant, Project, Role string
+	CanWrite                      bool
+}
+
+func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
+	var actor Actor
+	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions
+  WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, Digest(token)).Scan(&actor.Person, &actor.Tenant)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return actor, ErrSession
+	}
+	if err != nil {
+		return actor, err
+	}
+	if actor.Tenant == "" {
+		return actor, ErrDenied
+	}
+	actor.Project = project
+	err = tx.QueryRow(ctx, `SELECT a.role,a.can_write FROM project_access a
+  JOIN memberships m USING (tenant_id,person_id) JOIN project_members pm USING (tenant_id,person_id,project_id)
+  JOIN projects p ON p.tenant_id=a.tenant_id AND p.id=a.project_id
+  WHERE a.tenant_id=$1 AND a.person_id=$2 AND a.project_id::text=$3 FOR SHARE OF m,pm,p`, actor.Tenant, actor.Person, project).Scan(&actor.Role, &actor.CanWrite)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return actor, ErrDenied
+	}
+	return actor, err
+}
+
+func (s Store) Workspace(ctx context.Context, token string) (Workspace, error) {
+	out := Workspace{Tenants: []Tenant{}, Projects: []Project{}}
+	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var who string
+		err := tx.QueryRow(ctx, `SELECT i.id::text,i.email,coalesce(m.tenant_id::text,''),coalesce(a.project_id::text,'')
+   FROM sessions s JOIN identities i ON i.id=s.person_id LEFT JOIN memberships m USING(person_id,tenant_id)
+   LEFT JOIN project_access a ON (a.tenant_id,a.project_id,a.person_id)=(m.tenant_id,s.project_id,s.person_id)
+   WHERE s.token_hash=$1 AND s.expires_at>clock_timestamp()`, Digest(token)).Scan(&who, &out.Email, &out.TenantID, &out.ProjectID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSession
+		}
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT t.id::text,t.name FROM memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.person_id=$1 ORDER BY t.name,t.id", who)
+		if err != nil {
+			return err
+		}
+		out.Tenants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Tenant])
+		if err != nil {
+			return err
+		}
+		if out.TenantID == "" {
+			return nil
+		}
+		rows, err = tx.Query(ctx, "SELECT project_id::text,name,role,can_write FROM project_access WHERE tenant_id=$1 AND person_id=$2 ORDER BY name,project_id", out.TenantID, who)
+		if err != nil {
+			return err
+		}
+		out.Projects, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Project])
+		return err
+	})
+	return out, err
+}
+
+func (s Store) Select(ctx context.Context, token, tenant string) error {
+	tag, err := s.Pool.Exec(ctx, `UPDATE sessions s SET tenant_id=m.tenant_id,project_id=NULL FROM memberships m WHERE s.token_hash=$1
+ AND s.expires_at>now() AND m.person_id=s.person_id AND m.tenant_id::text=$2`, Digest(token), tenant)
+	if err == nil && tag.RowsAffected() != 1 {
+		return ErrDenied
+	}
+	return err
+}
+
+func (s Store) Invite(ctx context.Context, token, project, rawEmail, role string) (string, string, error) {
+	email, err := emailAddress(rawEmail)
+	if err != nil || (role != "editor" && role != "reader") {
+		return "", "", ErrInput
+	}
+	secret := rand.Text()
+	var id string
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		actor, err := Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		if actor.Role != "owner" || !actor.CanWrite {
+			return ErrDenied
+		}
+		var recipients []string
+		if err := tx.QueryRow(ctx, "SELECT ARRAY(SELECT id::text FROM identities WHERE email=$1 LIMIT 2)", email).Scan(&recipients); err != nil {
+			return err
+		}
+		if len(recipients) > 1 {
+			return ErrInput
+		}
+		var recipient *string
+		if len(recipients) == 1 {
+			recipient = &recipients[0]
+		}
+		return tx.QueryRow(ctx, `INSERT INTO invitations(token_hash,tenant_id,project_id,creator_id,email,role,recipient_id,expires_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours') RETURNING id::text`, Digest(secret), actor.Tenant, project, actor.Person, email, role, recipient).Scan(&id)
+	})
+	return secret, id, err
+}
+func (s Store) RevokeInvitation(ctx context.Context, token, project, id string) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		actor, err := Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		if actor.Role != "owner" || !actor.CanWrite {
+			return ErrDenied
+		}
+		tag, err := tx.Exec(ctx, "UPDATE invitations SET revoked_at=now() WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND accepted_by IS NULL", actor.Tenant, project, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrDenied
+		}
+		return err
+	})
+}

@@ -1,6 +1,6 @@
 # InfraLink
 
-Standalone multi-tenant workspace for building automation planning. Development starts with the shared agent setup.
+Standalone multi-tenant workspace for building automation planning. The Go API and SvelteKit client use PostgreSQL and OpenID Connect.
 
 ## Development plan
 
@@ -23,6 +23,8 @@ The quality task builds the API and web client and runs Go and Svelte checks.
 On Linux or WSL, install the Go version declared in `backend/go.mod` or newer, Docker, Bash, setsid (util-linux), OpenSSL, curl and Vite+. After the frozen install run `vp run dev`. Open the printed loopback URL. Each start creates a disposable PostgreSQL database, migrates it, seeds a synthetic project and launches the API and SvelteKit. Stopping the command discards that database. Set `INFRALINK_API_PORT` and `INFRALINK_WEB_PORT` to choose different local ports.
 
 For real-database and browser verification install Chromium once with `pnpm --filter @infralink/web exec playwright install --with-deps chromium`, then run `vp run smoke`. CI uses the same command. The public preview route is enabled only in the explicit development fixture mode.
+
+See [sign-in and project access](docs/identity.md) for the local test accounts, session contract and provider configuration.
 
 ## Agent setup
 

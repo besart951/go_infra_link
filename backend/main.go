@@ -13,13 +13,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/auth"
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/projects"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func handler(pool *pgxpool.Pool, preview bool) http.Handler {
+func handler(pool *pgxpool.Pool, preview bool) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -90,7 +92,19 @@ func run(ctx context.Context) error {
 	if addr == "" {
 		addr = "127.0.0.1:8780"
 	}
-	server := http.Server{Addr: addr, Handler: handler(pool, preview), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	mux := handler(pool, preview)
+	discovery, cancel := context.WithTimeout(ctx, 15*time.Second)
+	identity, err := auth.New(discovery, access.Store{Pool: pool}, auth.Config{Origin: os.Getenv("INFRALINK_PUBLIC_ORIGIN"), Issuer: os.Getenv("INFRALINK_OIDC_ISSUER"), ClientID: os.Getenv("INFRALINK_OIDC_CLIENT_ID"), ClientSecret: os.Getenv("INFRALINK_OIDC_CLIENT_SECRET")})
+	cancel()
+	if err != nil {
+		return err
+	}
+	identity.Routes(mux)
+	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	select {
