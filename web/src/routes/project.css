@@ -1,0 +1,116 @@
+:root {
+  font-family: "Geist Variable", system-ui, sans-serif;
+  font-synthesis: none;
+  --background: #fff;
+  --surface: #fafafa;
+  --foreground: #18181b;
+  --muted: #52525b;
+  --border: #d4d4d8;
+  --focus: #3f3f46;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #09090b;
+    --surface: #18181b;
+    --foreground: #fafafa;
+    --muted: #a1a1aa;
+    --border: #3f3f46;
+    --focus: #d4d4d8;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header {
+  border-bottom: 1px solid var(--border);
+}
+.topbar,
+main {
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4vw, 48px);
+}
+.topbar {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.wordmark {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+.environment {
+  font-size: 13px;
+  color: var(--muted);
+}
+main {
+  padding-block: clamp(32px, 6vw, 72px);
+}
+h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  margin: 0 0 24px;
+}
+.project-panel {
+  max-width: 720px;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+h2 {
+  font-size: clamp(20px, 3vw, 24px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+dl {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+dt,
+p {
+  color: var(--muted);
+}
+dt {
+  font-size: 13px;
+}
+dd {
+  margin: 4px 0 0;
+  font-family: "Geist Mono Variable", monospace;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0;
+}
+button {
+  font: inherit;
+  font-weight: 500;
+  font-size: 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  min-height: 40px;
+  padding-inline: 16px;
+  margin-top: 16px;
+  background: var(--foreground);
+  color: var(--background);
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

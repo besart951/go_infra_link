@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "quality": "vp check"
+    "quality": "vp check && vp run backend:check && vp run backend:build && pnpm --filter @infralink/web check && pnpm --filter @infralink/web build",
+    "dev": "bash scripts/stack.sh dev",
+    "smoke": "bash scripts/stack.sh smoke",
+    "backend:build": "go -C backend build ./...",
+    "backend:check": "go -C backend vet ./... && go -C backend test ./..."
   },
   "devDependencies": {
     "vite-plus": "1.8.0"
