@@ -9,6 +9,7 @@ import (
 
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -39,6 +40,10 @@ func (s Store) StartFixture(ctx context.Context, b Buyer, offer Offer) (Order, e
 	var o Order
 	email := strings.ToLower(strings.TrimSpace(b.Email))
 	a, err := mail.ParseAddress(email)
+	var requestID pgtype.UUID
+	if requestID.Scan(b.RequestID) != nil {
+		return o, ErrOrder
+	}
 	if err != nil || a.Address != email || len(email) > 254 || !offer.valid() || len(b.Token) < 20 || strings.TrimSpace(b.Company) == "" || len(b.Company) > 180 || len(b.RequestID) != 36 {
 		return o, ErrOrder
 	}

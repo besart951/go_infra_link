@@ -16,7 +16,7 @@ import (
 func FixtureState(ctx context.Context, tx pgx.Tx, order string) (Receipt, error) {
 	var r Receipt
 	err := tx.QueryRow(ctx, `SELECT order_id::text,session_id,customer_id,subscription_id,status,plan,monthly_cents,setup_cents,seats
- FROM fixture_subscriptions WHERE order_id=$1`, order).Scan(&r.Order, &r.Session, &r.Customer, &r.Subscription, &r.Status, &r.Terms.Plan, &r.Terms.Monthly, &r.Terms.Setup, &r.Terms.Seats)
+ FROM fixture_subscriptions WHERE order_id=$1 FOR SHARE`, order).Scan(&r.Order, &r.Session, &r.Customer, &r.Subscription, &r.Status, &r.Terms.Plan, &r.Terms.Monthly, &r.Terms.Setup, &r.Terms.Seats)
 	if err != nil {
 		return r, err
 	}
@@ -81,7 +81,12 @@ func (s Store) Simulate(ctx context.Context, order, buyer string, cmd FixtureAct
 			} else {
 				r.Status = "active"
 				n.Type = "checkout.session.async_payment_succeeded"
-				if _, err = tx.Exec(ctx, "INSERT INTO fixture_invoices(id,order_id,monthly_cents,setup_cents,is_initial) VALUES($1,$2,$3,$4,true)", "in_fixture_"+rand.Text(), order, r.Terms.Monthly, r.Terms.Setup); err != nil {
+				invoiceID := "in_fixture_" + rand.Text()
+				if r.Terms.Plan == "enterprise" {
+					n.Type = "invoice.paid"
+					n.Object = invoiceID
+				}
+				if _, err = tx.Exec(ctx, "INSERT INTO fixture_invoices(id,order_id,monthly_cents,setup_cents,is_initial) VALUES($1,$2,$3,$4,true)", invoiceID, order, r.Terms.Monthly, r.Terms.Setup); err != nil {
 					return err
 				}
 			}

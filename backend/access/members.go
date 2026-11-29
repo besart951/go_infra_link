@@ -47,7 +47,7 @@ func (s Store) ChangeMember(ctx context.Context, token, project, person string, 
 		return ErrInput
 	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		a, err := Scope(ctx, tx, token, project)
+		a, err := projectScope(ctx, tx, token, project, true)
 		if err != nil {
 			return err
 		}

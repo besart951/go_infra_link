@@ -108,6 +108,9 @@ func TestFixtureFulfillmentAndCapacity(t *testing.T) {
 	if current().Tenant != "" {
 		t.Fatal("failed transaction published company")
 	}
+	if err := (Store{pool}).Recover(ctx, key); err != nil {
+		t.Fatal("restart recovery", err)
+	}
 	notify(pay)
 	notify(fail)
 	notify(pay)
@@ -163,6 +166,33 @@ func TestFixtureFulfillmentAndCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	members, err := accounts.Members(ctx, owner, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range members {
+		if m.Role == "editor" {
+			ids = append(ids, m.ID)
+		}
+	}
+	if len(ids) != 2 {
+		t.Fatal("expected two editors")
+	}
+	for _, role := range []string{"reader", "editor"} {
+		var parallel [2]error
+		for i := range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				parallel[i] = accounts.ChangeMember(ctx, owner, project, ids[i], access.MemberChange{Role: role})
+			}()
+		}
+		wg.Wait()
+		if parallel[0] != nil || parallel[1] != nil {
+			t.Fatalf("parallel roles %v", parallel)
+		}
+	}
 	applyAction("change_plan", "starter")
 	capacity := func(want, used int) {
 		t.Helper()
@@ -202,6 +232,9 @@ func TestFixtureFulfillmentAndCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	np := event(enterprise.ID, FixtureAction{"pay", "", uuid()})
+	if np.Type != "invoice.paid" {
+		t.Fatal("enterprise requires invoice confirmation")
+	}
 	notify(np)
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM company_subscriptions WHERE order_id=$1 AND seat_limit=30 AND monthly_cents=240000 AND status='active'", enterprise.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatal("enterprise contract", err)
