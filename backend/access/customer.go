@@ -45,9 +45,6 @@ func ProvisionCustomer(ctx context.Context, tx pgx.Tx, start CustomerStart) (Des
 	if err = tx.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),$2) RETURNING id::text", dest.Tenant, start.Project).Scan(&dest.Project); err != nil {
 		return dest, err
 	}
-	if _, err = tx.Exec(ctx, "SELECT seed_editor_example($1,$2)", dest.Tenant, dest.Project); err != nil {
-		return dest, err
-	}
 	if _, err = tx.Exec(ctx, "INSERT INTO customer_starts(reference,email,tenant_id,project_id) VALUES($1,$2,$3,$4)", start.Reference, email, dest.Tenant, dest.Project); err != nil {
 		return dest, err
 	}

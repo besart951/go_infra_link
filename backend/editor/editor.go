@@ -72,7 +72,11 @@ func (s Store) Snapshot(ctx context.Context, token, project string) (Snapshot, e
 	return result, err
 }
 func valid(kind, field, value string) bool {
-	if strings.TrimSpace(value) != value || value == "" || utf8.RuneCountInString(value) > 160 || strings.ContainsFunc(value, unicode.IsControl) {
+	limit := 160
+	if field == "fixedText" {
+		limit = 250
+	}
+	if strings.TrimSpace(value) != value || value == "" || utf8.RuneCountInString(value) > limit || strings.ContainsFunc(value, unicode.IsControl) {
 		return false
 	}
 	if kind == "device" {
@@ -83,12 +87,12 @@ func valid(kind, field, value string) bool {
 		return true
 	case "softwareType":
 		switch value {
-		case "AI", "AO", "AV", "BI", "BO", "BV", "MI", "MO", "MV":
+		case "AI", "AO", "AV", "BI", "BO", "BV", "MI", "MO", "MV", "CA", "EE", "LP", "NC", "SC", "TL":
 			return true
 		}
 	case "softwareNumber":
 		n, err := strconv.Atoi(value)
-		return err == nil && n >= 1 && n <= 4194302 && strconv.Itoa(n) == value
+		return err == nil && n >= 0 && n <= 65535 && strconv.Itoa(n) == value
 	}
 	return false
 }
@@ -152,12 +156,7 @@ func (s Store) Save(ctx context.Context, token, project string, e Edit) (Change,
 			return err
 		}
 		saved = Change{Row: row, Cursor: cursor + 1}
-		if _, err = tx.Exec(ctx, "UPDATE project_streams SET cursor=$3 WHERE tenant_id=$1 AND project_id=$2", a.Tenant, project, saved.Cursor); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO editor_changes(tenant_id,project_id,cursor,actor_id,operation_id,row_id,field,before_value,after_value,expected_revision,row_after)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, a.Tenant, project, saved.Cursor, a.Person, e.OperationID, row.ID, e.Field, before, e.Value, e.ExpectedRevision, row)
-		return err
+		return record(ctx, tx, a, saved, e, before)
 	})
 	return saved, err
 }

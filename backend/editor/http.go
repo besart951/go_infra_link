@@ -1,9 +1,11 @@
 package editor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"strconv"
 	"time"
@@ -35,6 +37,19 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 		}
 		auth.JSON(w, 200, result)
 	})
+	mux.HandleFunc("POST /api/projects/{id}/rows", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
+		var req NewRow
+		if err := auth.Decode(w, r, &req); err != nil {
+			failure(w, err)
+			return
+		}
+		c, err := s.Create(r.Context(), identity.Session(r), r.PathValue("id"), req)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		auth.JSON(w, 201, c)
+	}))
 	mux.HandleFunc("POST /api/projects/{id}/edits", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		var e Edit
 		if err := auth.Decode(w, r, &e); err != nil {
@@ -58,7 +73,7 @@ func send(w http.ResponseWriter, kind string, data any, cursor *int64) error {
 		return err
 	}
 	rc := http.NewResponseController(w)
-	if err = rc.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	if err = rc.SetWriteDeadline(time.Now().Add(time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err
 	}
 	defer rc.SetWriteDeadline(time.Time{})
@@ -70,6 +85,18 @@ func send(w http.ResponseWriter, kind string, data any, cursor *int64) error {
 		return err
 	}
 	return rc.Flush()
+}
+
+// Hold a short permission lock across one bounded flush. A revocation can
+// commit between frames and prevents transmission of the remaining backlog.
+func (s Store) deliver(ctx context.Context, token, project string, write func(access.Actor) error) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		a, err := access.Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		return write(a)
+	})
 }
 func (s Store) events(w http.ResponseWriter, r *http.Request, token, project string) {
 	raw := r.Header.Get("Last-Event-ID")
@@ -110,13 +137,21 @@ func (s Store) events(w http.ResponseWriter, r *http.Request, token, project str
 			return
 		}
 		for _, c := range state.Changes {
-			if err = send(w, "change", c, &c.Cursor); err != nil {
+			if err = s.deliver(r.Context(), token, project, func(access.Actor) error { return send(w, "change", c, &c.Cursor) }); err != nil {
+				if revoked(err) {
+					_ = send(w, "revoked", struct{}{}, nil)
+				}
 				return
 			}
 			after = c.Cursor
 		}
 		if state.Count != previousCount || state.CanWrite != previousWrite || time.Since(heartbeat) >= 5*time.Second {
-			if err = send(w, "presence", map[string]any{"count": state.Count, "canWrite": state.CanWrite}, nil); err != nil {
+			if err = s.deliver(r.Context(), token, project, func(a access.Actor) error {
+				return send(w, "presence", map[string]any{"count": state.Count, "canWrite": a.CanWrite}, nil)
+			}); err != nil {
+				if revoked(err) {
+					_ = send(w, "revoked", struct{}{}, nil)
+				}
 				return
 			}
 			previousCount, previousWrite, heartbeat = state.Count, state.CanWrite, time.Now()

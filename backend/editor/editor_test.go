@@ -154,7 +154,7 @@ func TestCustomerFirstLogin(t *testing.T) {
 			t.Fatalf("first customer project: %v %+v", err, ws)
 		}
 		snapshot, err := (Store{pool}).Snapshot(ctx, session, first.Project)
-		if err != nil || !snapshot.CanWrite || len(snapshot.Rows) == 0 {
+		if err != nil || !snapshot.CanWrite || len(snapshot.Rows) != 0 {
 			t.Fatal("customer editor not ready", err)
 		}
 	}

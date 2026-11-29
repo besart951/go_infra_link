@@ -89,6 +89,20 @@ func (s Store) StartSession(ctx context.Context, who Identity, invite []byte) (s
 					tenant = choices[0]
 				}
 			}
+			if err == nil {
+				var assigned []Destination
+				rows, loadErr := tx.Query(ctx, `SELECT c.tenant_id::text,c.project_id::text FROM customer_starts c JOIN project_access a
+     ON (a.tenant_id,a.project_id,a.person_id)=(c.tenant_id,c.project_id,c.claimed_by)
+     WHERE c.claimed_by=$1 AND c.opened_at IS NULL ORDER BY c.reference LIMIT 2`, person)
+				if loadErr != nil {
+					return loadErr
+				}
+				assigned, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Destination])
+				if err == nil && len(assigned) == 1 {
+					tenant, project = assigned[0].Tenant, assigned[0].Project
+					_, err = tx.Exec(ctx, "UPDATE customer_starts SET opened_at=now() WHERE tenant_id=$1 AND claimed_by=$2", tenant, person)
+				}
+			}
 		}
 		if err != nil {
 			return err
