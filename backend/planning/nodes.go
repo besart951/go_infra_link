@@ -1,0 +1,172 @@
+package planning
+
+import (
+	"context"
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/jackc/pgx/v5"
+)
+
+var parentKind = map[string]string{"building": "", "cabinet": "building", "controller": "cabinet", "system": "controller"}
+
+func getNode(ctx context.Context, tx pgx.Tx, a access.Actor, id string) (Node, error) {
+	var n Node
+	err := tx.QueryRow(ctx, "SELECT "+nodeFields+" FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, id).Scan(&n.ID, &n.Parent, &n.Kind, &n.Name, &n.Address, &n.Revision, &n.Direct)
+	return n, notFound(err)
+}
+
+// Updating a shared ancestor also changes every project that directly links a
+// descendant. Require current write authority throughout the affected subtree.
+func subtreeRights(ctx context.Context, tx pgx.Tx, token string, a access.Actor, node string) error {
+	rows, err := tx.Query(ctx, `WITH RECURSIVE subtree(id) AS (SELECT $2::uuid UNION ALL SELECT n.id FROM facility_nodes n JOIN subtree s ON n.parent_id=s.id WHERE n.tenant_id=$1)
+ SELECT DISTINCT f.project_id::text FROM project_facilities f JOIN subtree s ON s.id=f.id WHERE f.tenant_id=$1 ORDER BY f.project_id::text`, a.Tenant, node)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		scope, err := access.Scope(ctx, tx, token, id)
+		if err != nil {
+			return err
+		}
+		if !scope.CanWrite {
+			return access.ErrDenied
+		}
+	}
+	return nil
+}
+func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c Change) (Result, error) {
+	var result Result
+	var old Node
+	var err error
+	if c.Action != "node.create" {
+		old, err = getNode(ctx, tx, a, c.ID)
+		if err != nil {
+			return result, err
+		}
+		if old.Revision != c.Revision {
+			return result, ErrConflict
+		}
+	}
+	if c.Action == "node.link" || c.Action == "node.unlink" {
+		dest, err := access.Scope(ctx, tx, token, c.Project)
+		if err != nil {
+			return result, err
+		}
+		if a.Role != "owner" || dest.Role != "owner" || !dest.CanWrite {
+			return result, access.ErrDenied
+		}
+		if c.Action == "node.link" {
+			if err = subtreeRights(ctx, tx, token, a, old.ID); err != nil {
+				return result, err
+			}
+			if _, err = tx.Exec(ctx, "INSERT INTO facility_links VALUES($1,$2,$3) ON CONFLICT DO NOTHING", a.Tenant, c.Project, old.ID); err != nil {
+				return result, err
+			}
+		} else {
+			tag, err := tx.Exec(ctx, "DELETE FROM facility_links WHERE tenant_id=$1 AND project_id=$2 AND node_id=$3", a.Tenant, c.Project, old.ID)
+			if err != nil {
+				return result, err
+			}
+			if tag.RowsAffected() != 1 {
+				return result, access.ErrInput
+			}
+			var orphan bool
+			err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM project_facilities WHERE tenant_id=$1 AND id=$2)
+   OR EXISTS(SELECT 1 FROM device_assignments d WHERE d.tenant_id=$1 AND d.project_id=$3 AND d.system_id IS NOT NULL AND NOT EXISTS
+    (SELECT 1 FROM project_facilities f WHERE (f.tenant_id,f.project_id,f.id)=(d.tenant_id,d.project_id,d.system_id)))`, a.Tenant, old.ID, c.Project).Scan(&orphan)
+			if err != nil {
+				return result, err
+			}
+			if orphan {
+				return result, InUse{1}
+			}
+		}
+		err = tx.QueryRow(ctx, "UPDATE facility_nodes SET revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING revision", a.Tenant, old.ID).Scan(&result.Revision)
+		result.ID = old.ID
+		if err != nil {
+			return result, err
+		}
+		return result, history(ctx, tx, a, old.ID, "link", c.Action, result.Revision, nil, map[string]string{"projectId": c.Project})
+	}
+	if old.ID != "" {
+		if err = subtreeRights(ctx, tx, token, a, old.ID); err != nil {
+			return result, err
+		}
+	}
+	if c.Action == "node.delete" {
+		var count int
+		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND parent_id=$2)+(SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND system_id=$2)", a.Tenant, old.ID).Scan(&count)
+		if err != nil {
+			return result, err
+		}
+		if count > 0 {
+			return result, InUse{count}
+		}
+		if _, err = tx.Exec(ctx, "DELETE FROM facility_nodes WHERE tenant_id=$1 AND id=$2", a.Tenant, old.ID); err != nil {
+			return result, err
+		}
+		result = Result{old.ID, old.Revision + 1}
+		return result, history(ctx, tx, a, old.ID, "facility", c.Action, result.Revision, old, nil)
+	}
+	kind := c.Kind
+	if old.ID != "" {
+		kind = old.Kind
+	}
+	required, ok := parentKind[kind]
+	if !ok || !textOK(c.Name) || !addressOK(c.Address) || (kind != "controller" && c.Address != "") {
+		return result, access.ErrInput
+	}
+	if required == "" {
+		if c.Parent != "" {
+			return result, access.ErrInput
+		}
+	} else {
+		parent, err := getNode(ctx, tx, a, c.Parent)
+		if err != nil {
+			return result, err
+		}
+		if parent.Kind != required {
+			return result, access.ErrInput
+		}
+		if err = subtreeRights(ctx, tx, token, a, parent.ID); err != nil {
+			return result, err
+		}
+	}
+	if old.ID == "" {
+		err = tx.QueryRow(ctx, "INSERT INTO facility_nodes(tenant_id,parent_id,kind,name,address) VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5) RETURNING id::text,revision", a.Tenant, c.Parent, kind, c.Name, c.Address).Scan(&result.ID, &result.Revision)
+		if err != nil {
+			return result, err
+		}
+		if c.Parent == "" {
+			_, err = tx.Exec(ctx, "INSERT INTO facility_links VALUES($1,$2,$3)", a.Tenant, a.Project, result.ID)
+		}
+	} else {
+		err = tx.QueryRow(ctx, "UPDATE facility_nodes SET parent_id=NULLIF($3,'')::uuid,name=$4,address=$5,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, old.ID, c.Parent, c.Name, c.Address).Scan(&result.ID, &result.Revision)
+	}
+	if err != nil {
+		return result, err
+	}
+	// Moving a subtree must leave every previously assigned device's system visible.
+	if old.ID != "" && old.Parent != c.Parent {
+		var broken bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_assignments d WHERE d.tenant_id=$1 AND d.system_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM project_facilities f WHERE (f.tenant_id,f.project_id,f.id)=(d.tenant_id,d.project_id,d.system_id)))`, a.Tenant).Scan(&broken)
+		if err != nil {
+			return result, err
+		}
+		if broken {
+			return result, InUse{1}
+		}
+	}
+	n, err := getNode(ctx, tx, a, result.ID)
+	if err != nil {
+		return result, err
+	}
+	var before any
+	if old.ID != "" {
+		before = old
+	}
+	return result, history(ctx, tx, a, result.ID, "facility", c.Action, result.Revision, before, n)
+}

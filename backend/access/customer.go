@@ -71,7 +71,7 @@ func claimCustomerStarts(ctx context.Context, tx pgx.Tx, email, person string) e
 		return err
 	}
 	for _, g := range grants {
-		if _, err = tx.Exec(ctx, "INSERT INTO memberships VALUES($1,$2) ON CONFLICT DO NOTHING", g.Tenant, person); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO memberships(tenant_id,person_id,administer) VALUES($1,$2,true) ON CONFLICT(tenant_id,person_id) DO UPDATE SET administer=true", g.Tenant, person); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", g.Tenant, g.Project, person); err != nil {

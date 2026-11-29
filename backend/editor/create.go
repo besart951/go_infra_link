@@ -20,74 +20,81 @@ type NewRow struct {
 func (s Store) Create(ctx context.Context, token, project string, input NewRow) (Change, error) {
 	var result Change
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		a, err := access.Scope(ctx, tx, token, project)
-		if err != nil {
-			return err
-		}
-		if !a.CanWrite {
-			return access.ErrDenied
-		}
-		if len(input.OperationID) < 16 || len(input.OperationID) > 128 {
-			return access.ErrInput
-		}
-		var cursor int64
-		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
-			return err
-		}
-		var field string
-		err = tx.QueryRow(ctx, "SELECT cursor,row_after,field FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field)
-		if err == nil {
-			if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || !maps.Equal(result.Row.Values, input.Values) {
-				return ErrOperation
-			}
-			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		required := []string{"designation", "name"}
-		switch input.Kind {
-		case "bacnet":
-			if input.ParentID == "" {
-				return Invalid{"parentId"}
-			}
-			required = []string{"fixedText", "softwareType", "softwareNumber"}
-		case "device":
-			if input.ParentID != "" {
-				return Invalid{"parentId"}
-			}
-		default:
-			return Invalid{"kind"}
-		}
-		for _, f := range required {
-			if !valid(input.Kind, f, input.Values[f]) {
-				return Invalid{f}
-			}
-		}
-		if len(input.Values) != len(required) {
-			return access.ErrInput
-		}
-		row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
-		err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, project, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
-		var pe *pgconn.PgError
-		if errors.As(err, &pe) {
-			if pe.Code == "23503" || pe.Code == "22P02" {
-				return Invalid{"parentId"}
-			}
-			if pe.Code == "23505" {
-				if input.Kind == "device" {
-					return Invalid{"designation"}
-				}
-				return Invalid{"softwareNumber"}
-			}
-		}
-		if err != nil {
-			return err
-		}
-		result = Change{row, cursor + 1}
-		return record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", OperationID: input.OperationID}, "")
+		var err error
+		result, err = CreateTx(ctx, tx, token, project, input)
+		return err
 	})
 	return result, err
+}
+
+func CreateTx(ctx context.Context, tx pgx.Tx, token, project string, input NewRow) (Change, error) {
+	var result Change
+	a, err := access.Scope(ctx, tx, token, project)
+	if err != nil {
+		return result, err
+	}
+	if !a.CanWrite {
+		return result, access.ErrDenied
+	}
+	if len(input.OperationID) < 16 || len(input.OperationID) > 128 {
+		return result, access.ErrInput
+	}
+	var cursor int64
+	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
+		return result, err
+	}
+	var field string
+	err = tx.QueryRow(ctx, "SELECT cursor,row_after,field FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field)
+	if err == nil {
+		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || !maps.Equal(result.Row.Values, input.Values) {
+			return result, ErrOperation
+		}
+		return result, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return result, err
+	}
+	required := []string{"designation", "name"}
+	switch input.Kind {
+	case "bacnet":
+		if input.ParentID == "" {
+			return result, Invalid{"parentId"}
+		}
+		required = []string{"fixedText", "softwareType", "softwareNumber"}
+	case "device":
+		if input.ParentID != "" {
+			return result, Invalid{"parentId"}
+		}
+	default:
+		return result, Invalid{"kind"}
+	}
+	for _, f := range required {
+		if !valid(input.Kind, f, input.Values[f]) {
+			return result, Invalid{f}
+		}
+	}
+	if len(input.Values) != len(required) {
+		return result, access.ErrInput
+	}
+	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
+	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, project, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		if pe.Code == "23503" || pe.Code == "22P02" {
+			return result, Invalid{"parentId"}
+		}
+		if pe.Code == "23505" {
+			if input.Kind == "device" {
+				return result, Invalid{"designation"}
+			}
+			return result, Invalid{"softwareNumber"}
+		}
+	}
+	if err != nil {
+		return result, err
+	}
+	result = Change{row, cursor + 1}
+	return result, record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", OperationID: input.OperationID}, "")
 }
 
 func record(ctx context.Context, tx pgx.Tx, a access.Actor, change Change, e Edit, before string) error {
