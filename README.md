@@ -2,6 +2,10 @@
 
 Standalone multi-tenant workspace for building automation planning. Development starts with the shared agent setup.
 
+## Development plan
+
+See the [rebuild master plan](docs/master-plan.md) for the architecture, PR sequence and cutover checks.
+
 ## Agent setup
 
 Open the repository root in your coding agent. Review and approve its project configuration when prompted. Each agent uses [AGENTS.md](AGENTS.md) and the official [Svelte MCP](https://svelte.dev/docs/ai/mcp).
