@@ -1,0 +1,163 @@
+// Package editor persists versioned project edits and their ordered history.
+package editor
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Store struct{ Pool *pgxpool.Pool }
+type Row struct {
+	ID       string            `json:"id"`
+	Kind     string            `json:"kind"`
+	ParentID string            `json:"parentId"`
+	Revision int64             `json:"revision"`
+	Values   map[string]string `json:"values"`
+}
+type Snapshot struct {
+	Cursor   int64 `json:"cursor"`
+	CanWrite bool  `json:"canWrite"`
+	Rows     []Row `json:"rows"`
+}
+type Edit struct {
+	RowID            string `json:"rowId"`
+	Field            string `json:"field"`
+	Value            string `json:"value"`
+	ExpectedRevision int64  `json:"expectedRevision"`
+	OperationID      string `json:"operationId"`
+}
+type Change struct {
+	Row    Row   `json:"row"`
+	Cursor int64 `json:"cursor"`
+}
+type Conflict struct{ Current Row }
+
+func (Conflict) Error() string { return "conflict" }
+
+type Invalid struct{ Field string }
+
+func (Invalid) Error() string { return "invalid_value" }
+
+var ErrOperation = errors.New("operation_reused")
+
+const rowColumns = "id::text,kind,coalesce(parent_id::text,''),revision,fields"
+
+func (s Store) Snapshot(ctx context.Context, token, project string) (Snapshot, error) {
+	var result Snapshot
+	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		a, err := access.Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		result.CanWrite = a.CanWrite
+		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2", a.Tenant, project).Scan(&result.Cursor); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind DESC,id", a.Tenant, project)
+		if err != nil {
+			return err
+		}
+		result.Rows, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Row])
+		return err
+	})
+	return result, err
+}
+func valid(kind, field, value string) bool {
+	if strings.TrimSpace(value) != value || value == "" || utf8.RuneCountInString(value) > 160 || strings.ContainsFunc(value, unicode.IsControl) {
+		return false
+	}
+	if kind == "device" {
+		return field == "designation" || field == "name"
+	}
+	switch field {
+	case "fixedText":
+		return true
+	case "softwareType":
+		switch value {
+		case "AI", "AO", "AV", "BI", "BO", "BV", "MI", "MO", "MV":
+			return true
+		}
+	case "softwareNumber":
+		n, err := strconv.Atoi(value)
+		return err == nil && n >= 1 && n <= 4194302 && strconv.Itoa(n) == value
+	}
+	return false
+}
+
+// Locking the project cursor serializes commits in delivery order. A rolled-back
+// edit consumes neither a revision nor a cursor, even with multiple API replicas.
+func (s Store) Save(ctx context.Context, token, project string, e Edit) (Change, error) {
+	var saved Change
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		a, err := access.Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		if !a.CanWrite {
+			return access.ErrDenied
+		}
+		if len(e.OperationID) < 16 || len(e.OperationID) > 128 || e.ExpectedRevision < 1 {
+			return access.ErrInput
+		}
+		var cursor int64
+		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
+			return err
+		}
+		var prev Edit
+		err = tx.QueryRow(ctx, `SELECT cursor,row_after,row_id::text,field,after_value,expected_revision FROM editor_changes
+    WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4`, a.Tenant, project, a.Person, e.OperationID).
+			Scan(&saved.Cursor, &saved.Row, &prev.RowID, &prev.Field, &prev.Value, &prev.ExpectedRevision)
+		if err == nil {
+			prev.OperationID = e.OperationID
+			if prev != e {
+				return ErrOperation
+			}
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var row Row
+		err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE", a.Tenant, project, e.RowID).Scan(&row.ID, &row.Kind, &row.ParentID, &row.Revision, &row.Values)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return access.ErrDenied
+		}
+		if err != nil {
+			return err
+		}
+		if !valid(row.Kind, e.Field, e.Value) {
+			return Invalid{e.Field}
+		}
+		if row.Revision != e.ExpectedRevision {
+			return Conflict{row}
+		}
+		before := row.Values[e.Field]
+		row.Values[e.Field] = e.Value
+		row.Revision++
+		_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, row.ID, row.Values, row.Revision)
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23505" {
+			return Invalid{e.Field}
+		}
+		if err != nil {
+			return err
+		}
+		saved = Change{Row: row, Cursor: cursor + 1}
+		if _, err = tx.Exec(ctx, "UPDATE project_streams SET cursor=$3 WHERE tenant_id=$1 AND project_id=$2", a.Tenant, project, saved.Cursor); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO editor_changes(tenant_id,project_id,cursor,actor_id,operation_id,row_id,field,before_value,after_value,expected_revision,row_after)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, a.Tenant, project, saved.Cursor, a.Person, e.OperationID, row.ID, e.Field, before, e.Value, e.ExpectedRevision, row)
+		return err
+	})
+	return saved, err
+}

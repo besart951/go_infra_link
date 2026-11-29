@@ -14,7 +14,8 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 	ctx := context.Background()
 	store := Store{testdb.Open(t)}
 	issuer := "https://fixture.invalid/" + rand.Text()
-	identity := func(user string) Identity { return Identity{issuer, user, user + "@example.test"} }
+	suffix := rand.Text()
+	identity := func(user string) Identity { return Identity{issuer, user, user + suffix + "@example.test"} }
 	login := func(who string, secret string) string {
 		t.Helper()
 		var hash []byte
@@ -54,7 +55,7 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 	if err := store.Select(ctx, alice, b.TenantID); !errors.Is(err, ErrDenied) {
 		t.Fatal("foreign company selection")
 	}
-	invite, _, err := store.Invite(ctx, alice, a.ProjectID, "bob@example.test", "editor")
+	invite, _, err := store.Invite(ctx, alice, a.ProjectID, identity("bob").Email, "editor")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 	if ws := workspace(multi); ws.TenantID != b.TenantID || len(ws.Projects) != 1 {
 		t.Fatal("tenant switch")
 	}
-	if _, _, err = store.Invite(ctx, joined, a.ProjectID, "chris@example.test", "reader"); !errors.Is(err, ErrDenied) {
+	if _, _, err = store.Invite(ctx, joined, a.ProjectID, identity("chris").Email, "reader"); !errors.Is(err, ErrDenied) {
 		t.Fatal("editor invitation")
 	}
 	actor, err := scope(joined, a.ProjectID)
@@ -113,7 +114,7 @@ func TestTwoCompaniesAndRevocation(t *testing.T) {
 		t.Fatalf("replayed after removal: %v", err)
 	}
 	for _, expired := range []bool{false, true} {
-		link, id, err := store.Invite(ctx, alice, a.ProjectID, "chris@example.test", "reader")
+		link, id, err := store.Invite(ctx, alice, a.ProjectID, identity("chris").Email, "reader")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/auth"
 	"github.com/besart951/go_infra_link/backend/db"
+	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/projects"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -100,6 +101,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	identity.Routes(mux)
+	editor.Store{Pool: pool}.Routes(mux, identity)
 	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")

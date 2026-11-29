@@ -60,9 +60,15 @@ func (s Store) StartSession(ctx context.Context, who Identity, invite []byte) (s
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var person string
 		var firstLogin bool
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,2101))", email); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO identities(issuer,subject,email) VALUES ($1,$2,$3)
    ON CONFLICT (issuer,subject) DO UPDATE SET email=excluded.email RETURNING id::text, old.id IS NULL`, who.Issuer, who.Subject, email).Scan(&person, &firstLogin)
 		if err != nil {
+			return err
+		}
+		if err = claimCustomerStarts(ctx, tx, email, person); err != nil {
 			return err
 		}
 		var tenant, project string
@@ -111,6 +117,9 @@ func newDemo(ctx context.Context, tx pgx.Tx, person string) (string, string, err
 		return "", "", err
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) VALUES($1,$2,$3,'owner')", tenant, project, person)
+	if err == nil {
+		_, err = tx.Exec(ctx, "SELECT seed_editor_example($1,$2)", tenant, project)
+	}
 	return tenant, project, err
 }
 

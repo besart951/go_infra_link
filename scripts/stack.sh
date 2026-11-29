@@ -84,6 +84,7 @@ wait_http() {
   return 1
 }
 wait_http "$INFRALINK_API_ORIGIN/health/ready" "$api"
+go -C backend run ./cmd/demo-customer
 setsid pnpm --filter @infralink/web dev --host 127.0.0.1 --port "$web_port" --strictPort &
 web=$!
 wait_http "$INFRALINK_WEB_URL" "$web"
