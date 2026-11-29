@@ -20,6 +20,7 @@ type legacyTrial struct {
 }
 
 const trialApp = "b64b543b-c532-48bf-aa12-6c2827df0101"
+const otherTrialScope = "b70dfaef-1e1e-46f8-a9db-34490e1ef60b"
 const trialScope = "eef0902b-8aa0-489d-a53d-4cf57b9189a2"
 
 func newLegacyTrial(t *testing.T, pool *pgxpool.Pool, tenant, project, device, other string) legacyTrial {
@@ -32,11 +33,11 @@ func newLegacyTrial(t *testing.T, pool *pgxpool.Pool, tenant, project, device, o
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, company := range []string{tenant, other} {
-		if _, err = pool.Exec(ctx, "INSERT INTO rehearsal_scope(application_id,application_tenant_id,tenant_id) VALUES($1,$2,$3)", trialApp, trialScope, company); err != nil {
+	for company, appTenant := range map[string]string{tenant: trialScope, other: otherTrialScope} {
+		if _, err = pool.Exec(ctx, "INSERT INTO rehearsal_scope(application_id,application_tenant_id,tenant_id) VALUES($1,$2,$3)", trialApp, appTenant, company); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = pool.Exec(ctx, "INSERT INTO infralink_facilities VALUES($1,$2,$3,$4,'field_device','Temperatur',1)", trialApp, trialScope, company, device); err != nil {
+		if _, err = pool.Exec(ctx, "INSERT INTO infralink_facilities VALUES($1,$2,$3,$4,'field_device','Temperatur',1)", trialApp, appTenant, company, device); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,10 +107,10 @@ func (l legacyTrial) compareReturn(t *testing.T, edit legacyEdit, other legacyTr
 	if name != edit.after || v != edit.previous+1 {
 		t.Fatal("legacy source lost the accepted version")
 	}
-	var actor string
+	var actor, before, after string
 	var when time.Time
-	err := l.pool.QueryRow(t.Context(), "SELECT actor_id::text,occurred_at FROM rehearsal_return_log WHERE application_id=$1 AND application_tenant_id=$2 AND tenant_id=$3 AND project_id=$4 AND device_id=$5 AND operation_id=$6 AND version=$7", l.scope.Application, l.scope.ApplicationTenant, l.scope.Company, l.project, l.device, edit.operation, v).Scan(&actor, &when)
-	if err != nil || actor != edit.actor || !when.Equal(edit.when) {
+	err := l.pool.QueryRow(t.Context(), "SELECT actor_id::text,occurred_at,before_name,after_name FROM rehearsal_return_log WHERE application_id=$1 AND application_tenant_id=$2 AND tenant_id=$3 AND project_id=$4 AND device_id=$5 AND operation_id=$6 AND version=$7", l.scope.Application, l.scope.ApplicationTenant, l.scope.Company, l.project, l.device, edit.operation, v).Scan(&actor, &when, &before, &after)
+	if err != nil || actor != edit.actor || before != edit.before || after != edit.after || !when.Equal(edit.when) {
 		t.Fatal("source return audit", err)
 	}
 	if err = l.save(t.Context(), edit, true); !errors.Is(err, ErrChanged) {
