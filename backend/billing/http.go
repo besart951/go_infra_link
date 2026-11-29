@@ -90,7 +90,14 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App, fixture bool, sign
 			fail(w, err)
 			return
 		}
-		auth.JSON(w, 200, map[string]any{"order": o, "invoices": invoices})
+		var plan string
+		var monthly int64
+		var seats int
+		if err = s.Pool.QueryRow(r.Context(), "SELECT plan,monthly_cents,seats FROM fixture_subscriptions WHERE order_id=$1", o.ID).Scan(&plan, &monthly, &seats); err != nil {
+			fail(w, err)
+			return
+		}
+		auth.JSON(w, 200, map[string]any{"order": o, "invoices": invoices, "subscription": map[string]any{"plan": plan, "monthlyCents": monthly, "seats": seats}})
 	})
 	mux.HandleFunc("POST /api/billing/orders/{id}/simulate", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		var cmd FixtureAction
