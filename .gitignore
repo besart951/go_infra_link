@@ -4,3 +4,6 @@
 !.env.example
 /.claude/settings.local.json
 /.gemini/.env
+
+# Vite+ and local dependencies
+node_modules/

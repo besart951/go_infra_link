@@ -1,9 +1,6 @@
 {
   "context": {
-    "fileName": [
-      "AGENTS.md",
-      "GEMINI.md"
-    ]
+    "fileName": ["AGENTS.md", "GEMINI.md"]
   },
   "mcpServers": {
     "svelte": {
