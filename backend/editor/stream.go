@@ -52,9 +52,9 @@ func (s Store) poll(ctx context.Context, token, project string, after int64, con
 			if _, err = tx.Exec(ctx, "DELETE FROM editor_presence WHERE expires_at<now()"); err != nil {
 				return err
 			}
-			err = tx.QueryRow(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at) VALUES($1,$2,$3,now()+interval '15 seconds') RETURNING connection_id::text", a.Tenant, project, access.Digest(token)).Scan(&nextConnection)
+			err = tx.QueryRow(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at,delivered_cursor) VALUES($1,$2,$3,now()+interval '15 seconds',$4) RETURNING connection_id::text", a.Tenant, project, access.Digest(token), after).Scan(&nextConnection)
 		} else {
-			_, err = tx.Exec(ctx, "UPDATE editor_presence SET expires_at=now()+interval '15 seconds' WHERE connection_id=$1 AND expires_at<now()+interval '8 seconds'", *connection)
+			_, err = tx.Exec(ctx, "UPDATE editor_presence SET expires_at=now()+interval '15 seconds',delivered_cursor=$2 WHERE connection_id=$1 AND (expires_at<now()+interval '8 seconds' OR delivered_cursor<$2)", *connection, after)
 		}
 		if err != nil {
 			return err

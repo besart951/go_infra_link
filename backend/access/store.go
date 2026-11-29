@@ -184,15 +184,20 @@ type Actor struct {
 }
 
 func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
-	return projectScope(ctx, tx, token, project, false)
+	return projectScope(ctx, tx, Digest(token), project, false)
 }
 func MembershipScope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
-	return projectScope(ctx, tx, token, project, true)
+	return projectScope(ctx, tx, Digest(token), project, true)
 }
-func projectScope(ctx context.Context, tx pgx.Tx, token, project string, changingSeats bool) (Actor, error) {
+
+// ScopeHash is for server-owned jobs that retain the session digest instead of a bearer token.
+func ScopeHash(ctx context.Context, tx pgx.Tx, key []byte, project string) (Actor, error) {
+	return projectScope(ctx, tx, key, project, false)
+}
+func projectScope(ctx context.Context, tx pgx.Tx, key []byte, project string, changingSeats bool) (Actor, error) {
 	var actor Actor
 	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions
-  WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, Digest(token)).Scan(&actor.Person, &actor.Tenant)
+  WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, key).Scan(&actor.Person, &actor.Tenant)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrSession
 	}

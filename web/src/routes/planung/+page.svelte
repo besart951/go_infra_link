@@ -24,6 +24,7 @@
     {:else if session.phase==="denied"}<p role="alert">Sie haben keinen Zugriff auf diese Projektplanung.</p>
     {:else if session.phase==="error"}<p role="alert">Die Projektplanung ist momentan nicht verfügbar.</p><button type="button" onclick={()=>session?.load()}>Erneut laden</button>
     {:else}
+      <a class="planning-link" href={"/auftraege?project="+encodeURIComponent(session.id)}>Aufträge öffnen</a>
       <p class="planning-project">{session.project?.name}{session.canWrite?"":" · Schreibgeschützt"}</p>
       <nav class="planning-sections" aria-label="Planungsbereiche">
         {#each Object.entries(tabs) as [id,label] (id)}

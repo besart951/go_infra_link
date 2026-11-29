@@ -50,13 +50,15 @@ workspace=$(mktemp -d)
 database=""
 dex=""
 api=""
+worker=""
 web=""
 cleanup() {
   if [[ -n "$web" ]]; then kill -- "-$web" 2>/dev/null || true; fi
+  if [[ -n "$worker" ]]; then kill "$worker" 2>/dev/null || true; fi
   if [[ -n "$api" ]]; then kill "$api" 2>/dev/null || true; fi
   if [[ -n "$database" ]]; then docker rm -fv "$database" >/dev/null || true; fi
   if [[ -n "$dex" ]]; then docker rm -fv "$dex" >/dev/null || true; fi
-  rm -f "$workspace/api" "$workspace/dex.yaml" "$workspace/login-password"
+  rm -f "$workspace/api" "$workspace/worker" "$workspace/dex.yaml" "$workspace/login-password"
   rmdir "$workspace" || true
 }
 trap cleanup EXIT
@@ -103,12 +105,16 @@ wait_http() {
 }
 wait_http "$INFRALINK_API_ORIGIN/health/ready" "$api"
 go -C backend run ./cmd/demo-customer
+go -C backend build -o "$workspace/worker" ./cmd/worker
+"$workspace/worker" &
+worker=$!
 setsid pnpm --filter @infralink/web dev --host 127.0.0.1 --port "$web_port" --strictPort &
 web=$!
 wait_http "$INFRALINK_WEB_URL" "$web"
 if [[ "$mode" == smoke ]]; then
   pnpm --filter @infralink/web test:e2e
+  bash scripts/verify-restore.sh "$database"
 else
   echo "InfraLink: $INFRALINK_WEB_URL"
-  wait -n "$api" "$web"
+  wait -n "$api" "$web" "$worker"
 fi

@@ -28,8 +28,12 @@ func (s Store) Create(ctx context.Context, token, project string, input NewRow) 
 }
 
 func CreateTx(ctx context.Context, tx pgx.Tx, token, project string, input NewRow) (Change, error) {
+	return CreateTxHash(ctx, tx, access.Digest(token), project, input)
+}
+
+func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow) (Change, error) {
 	var result Change
-	a, err := access.Scope(ctx, tx, token, project)
+	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
 		return result, err
 	}
