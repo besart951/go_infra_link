@@ -16,7 +16,7 @@ func JSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
-func failure(w http.ResponseWriter, err error) {
+func Failure(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
 	case errors.Is(err, access.ErrInput):
@@ -44,7 +44,7 @@ func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 func (a *App) Mutation(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != a.config.Origin {
-			failure(w, access.ErrDenied)
+			Failure(w, access.ErrDenied)
 			return
 		}
 		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -63,7 +63,7 @@ func (a *App) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/logout", a.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		_, err := a.store.Pool.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", access.Digest(a.Session(r)))
 		if err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		a.cookie(w, "session", "", -1)
@@ -72,7 +72,7 @@ func (a *App) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workspace", func(w http.ResponseWriter, r *http.Request) {
 		ws, err := a.store.Workspace(r.Context(), a.Session(r))
 		if err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		JSON(w, 200, ws)
@@ -82,11 +82,11 @@ func (a *App) Routes(mux *http.ServeMux) {
 			TenantID string `json:"tenantId"`
 		}
 		if err := Decode(w, r, &req); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		if err := a.store.Select(r.Context(), a.Session(r), req.TenantID); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		w.WriteHeader(204)
@@ -94,7 +94,7 @@ func (a *App) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/members", func(w http.ResponseWriter, r *http.Request) {
 		members, err := a.store.Members(r.Context(), a.Session(r), r.PathValue("id"))
 		if err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		JSON(w, 200, members)
@@ -102,11 +102,11 @@ func (a *App) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/members/{person}", a.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		var change access.MemberChange
 		if err := Decode(w, r, &change); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		if err := a.store.ChangeMember(r.Context(), a.Session(r), r.PathValue("id"), r.PathValue("person"), change); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		w.WriteHeader(204)
@@ -117,19 +117,19 @@ func (a *App) Routes(mux *http.ServeMux) {
 			Role  string `json:"role"`
 		}
 		if err := Decode(w, r, &req); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		secret, id, err := a.store.Invite(r.Context(), a.Session(r), r.PathValue("id"), req.Email, req.Role)
 		if err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		JSON(w, 201, map[string]string{"url": a.config.Origin + "/workspace#invite=" + secret, "id": id})
 	}))
 	mux.HandleFunc("POST /api/projects/{id}/invitations/{invite}/revoke", a.Mutation(func(w http.ResponseWriter, r *http.Request) {
 		if err := a.store.RevokeInvitation(r.Context(), a.Session(r), r.PathValue("id"), r.PathValue("invite")); err != nil {
-			failure(w, err)
+			Failure(w, err)
 			return
 		}
 		w.WriteHeader(204)

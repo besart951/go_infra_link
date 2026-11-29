@@ -72,7 +72,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			Invite string `json:"invite"`
 		}
 		if err := Decode(w, r, &body); err != nil || body.Invite == "" || len(body.Invite) > 256 {
-			failure(w, access.ErrInvite)
+			Failure(w, access.ErrInvite)
 			return
 		}
 		invite = access.Digest(body.Invite)
@@ -81,7 +81,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
  INSERT INTO login_flows(state_hash,browser_hash,nonce,verifier,invite_hash,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')`,
 		access.Digest(state), access.Digest(browser), nonce, verifier, invite)
 	if err != nil {
-		failure(w, err)
+		Failure(w, err)
 		return
 	}
 	a.cookie(w, "login", browser, 600)
