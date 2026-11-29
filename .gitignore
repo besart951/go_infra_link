@@ -1,0 +1,6 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+/.claude/settings.local.json
+/.gemini/.env

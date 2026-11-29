@@ -1,0 +1,13 @@
+{
+  "context": {
+    "fileName": [
+      "AGENTS.md",
+      "GEMINI.md"
+    ]
+  },
+  "mcpServers": {
+    "svelte": {
+      "httpUrl": "https://mcp.svelte.dev/mcp"
+    }
+  }
+}
