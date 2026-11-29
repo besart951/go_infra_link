@@ -16,7 +16,13 @@ vp run quality
 ```
 
 Run `vp fmt` to apply formatting. GitHub Actions uses the same install and quality commands.
-The application PRs will extend the quality task as build and test targets become available.
+The quality task builds the API and web client and runs Go and Svelte checks.
+
+## Local development
+
+On Linux or WSL, install the Go version declared in `backend/go.mod` or newer, Docker, Bash, OpenSSL, curl and Vite+. After the frozen install run `vp run dev`. Open the printed loopback URL. Each start creates a disposable PostgreSQL database, migrates it, seeds a synthetic project and launches the API and SvelteKit. Stopping the command discards that database. Set `INFRALINK_API_PORT` and `INFRALINK_WEB_PORT` to choose different local ports.
+
+For real-database and browser verification install Chromium once with `pnpm --filter @infralink/web exec playwright install --with-deps chromium`, then run `vp run smoke`. CI uses the same command. The public preview route is enabled only in the explicit development fixture mode.
 
 ## Agent setup
 

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Local Linux/WSL stack. Binding to loopback keeps disposable preview data local.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-dev}
+case "$mode" in dev|smoke) ;; *) exit 2 ;; esac
+api_port=${INFRALINK_API_PORT:-8780}
+web_port=${INFRALINK_WEB_PORT:-5187}
+if [[ "$mode" == smoke ]]; then
+  read -r free_api free_web < <(node --input-type=module <<'JS'
+import net from "node:net";
+const ports = [];
+for (let i = 0; i < 2; i++) {
+  const server = net.createServer();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  ports.push(server);
+}
+console.log(...ports.map(server => server.address().port));
+for (const server of ports) server.close();
+JS
+)
+  api_port=${INFRALINK_API_PORT:-$free_api}
+  web_port=${INFRALINK_WEB_PORT:-$free_web}
+fi
+for port in "$api_port" "$web_port"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    echo "Local port $port is already in use." >&2
+    exit 1
+  fi
+done
+
+workspace=$(mktemp -d)
+database=""
+api=""
+web=""
+cleanup() {
+  if [[ -n "$web" ]]; then kill -- "-$web" 2>/dev/null || true; fi
+  if [[ -n "$api" ]]; then kill "$api" 2>/dev/null || true; fi
+  if [[ -n "$database" ]]; then docker rm -fv "$database" >/dev/null || true; fi
+  rm -f "$workspace/api"
+  rmdir "$workspace" || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+export POSTGRES_PASSWORD
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+db_name=infralink_dev
+if [[ "$mode" == smoke ]]; then db_name=infralink_test; fi
+database=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD -e "POSTGRES_DB=$db_name" postgres:18.7)
+db_port=$(docker port "$database" 5432/tcp | cut -d : -f 2)
+export DATABASE_URL="postgres://postgres:$POSTGRES_PASSWORD@127.0.0.1:$db_port/$db_name?sslmode=disable"
+export INFRALINK_LISTEN="127.0.0.1:$api_port"
+export INFRALINK_API_ORIGIN="http://$INFRALINK_LISTEN"
+export INFRALINK_WEB_URL="http://127.0.0.1:$web_port"
+export INFRALINK_DEV_PREVIEW=1
+for ((i=0; i<60; i++)); do
+  if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then break; fi
+  sleep 1
+done
+if [[ "$mode" == smoke ]]; then
+  INFRALINK_TEST_DATABASE_URL="$DATABASE_URL" go -C backend test -count=1 ./...
+fi
+go -C backend build -o "$workspace/api" .
+"$workspace/api" &
+api=$!
+wait_http() {
+  for ((i=0; i<60; i++)); do
+    kill -0 "$2" || return 1
+    if curl --fail --silent --output /dev/null "$1"; then return 0; fi
+    sleep 1
+  done
+  echo "Service did not become ready at $1" >&2
+  return 1
+}
+wait_http "$INFRALINK_API_ORIGIN/health/ready" "$api"
+setsid pnpm --filter @infralink/web dev --host 127.0.0.1 --port "$web_port" --strictPort &
+web=$!
+wait_http "$INFRALINK_WEB_URL" "$web"
+if [[ "$mode" == smoke ]]; then
+  pnpm --filter @infralink/web test:e2e
+else
+  echo "InfraLink: $INFRALINK_WEB_URL"
+  wait -n "$api" "$web"
+fi
