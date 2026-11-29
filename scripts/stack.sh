@@ -24,12 +24,27 @@ JS
   web_port=${INFRALINK_WEB_PORT:-$free_web}
   oidc_port=${INFRALINK_OIDC_PORT:-$free_oidc}
 fi
-for port in "$api_port" "$web_port" "$oidc_port"; do
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    echo "Local port $port is already in use." >&2
-    exit 1
-  fi
-done
+# Test the ability to bind all ports at once. A TCP connect probe can bind
+# its outgoing socket to the same ephemeral port on a busy runner.
+node --input-type=module - "$api_port" "$web_port" "$oidc_port" <<'JS'
+import net from "node:net";
+const sockets = [];
+try {
+  for (const port of process.argv.slice(2).map(Number)) {
+    const socket = net.createServer();
+    await new Promise((resolve, reject) => {
+      socket.once("error", reject);
+      socket.listen(port, "127.0.0.1", resolve);
+    });
+    sockets.push(socket);
+  }
+} catch (error) {
+  process.stderr.write("Local port unavailable: " + error.message + "\n");
+  process.exitCode = 1;
+} finally {
+  for (const socket of sockets) socket.close();
+}
+JS
 
 workspace=$(mktemp -d)
 database=""
@@ -59,6 +74,9 @@ export INFRALINK_LISTEN="127.0.0.1:$api_port"
 export INFRALINK_API_ORIGIN="http://$INFRALINK_LISTEN"
 export INFRALINK_WEB_URL="http://127.0.0.1:$web_port"
 export INFRALINK_DEV_PREVIEW=1
+export INFRALINK_BILLING_FIXTURE=1
+export INFRALINK_BILLING_FIXTURE_SEED
+INFRALINK_BILLING_FIXTURE_SEED=$(openssl rand -hex 32)
 source scripts/dex-fixture.sh
 for ((i=0; i<60; i++)); do
   if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then break; fi

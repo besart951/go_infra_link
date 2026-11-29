@@ -1,0 +1,152 @@
+.billing .fixture-note {
+  margin-block: 0 24px;
+}
+.billing-panel {
+  max-width: 800px;
+  margin-bottom: 24px;
+  padding: clamp(16px, 4vw, 28px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+}
+.billing-panel h2 {
+  margin-bottom: 12px;
+}
+.billing-panel > p + p,
+.billing-panel .primary-link {
+  margin-top: 12px;
+}
+.billing a:not(.primary-link) {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+.billing .offers {
+  border: 0;
+  margin: 0 0 24px;
+  padding: 0;
+  min-width: 0;
+}
+.billing legend {
+  font-size: 1.125rem;
+  font-weight: 500;
+  margin-bottom: 12px;
+}
+.billing .plans {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.billing label.plan {
+  display: grid;
+  align-content: start;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 8px;
+  padding: 16px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 400;
+}
+.billing .plan:has(:checked) {
+  border-color: var(--foreground);
+  outline: 1px solid var(--foreground);
+}
+.billing .plan input {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  align-self: center;
+  margin: 0;
+  accent-color: var(--foreground);
+}
+.billing .plan-name {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.billing .audience,
+.billing .plan strong,
+.billing .plan span:last-child {
+  grid-column: 1 / -1;
+}
+.billing .audience {
+  min-height: 2.5em;
+  color: var(--muted);
+}
+.billing .plan strong {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.billing .buyer {
+  max-width: 640px;
+}
+.billing .billing-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.billing dd,
+.billing td {
+  font-variant-numeric: tabular-nums;
+}
+.billing .billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.billing .billing-actions button,
+.billing .lifecycle button {
+  margin: 0;
+}
+.billing details {
+  margin-top: 20px;
+}
+.billing summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.billing .lifecycle button {
+  margin-top: 16px;
+}
+.billing .invoice-scroll {
+  overflow-x: auto;
+}
+.billing table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.billing caption {
+  text-align: left;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.billing th,
+.billing td {
+  text-align: end;
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  white-space: nowrap;
+}
+.billing th:first-child {
+  text-align: start;
+}
+.billing .billing-reset {
+  margin-inline-start: 12px;
+}
+@media (max-width: 900px) {
+  .billing .plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .billing .plans {
+    grid-template-columns: 1fr;
+  }
+  .billing .audience {
+    min-height: 0;
+  }
+}

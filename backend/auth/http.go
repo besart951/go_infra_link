@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"io"
 	"mime"
 	"net/http"
@@ -16,9 +17,15 @@ func JSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+func seatLimit(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "P0001" && pe.Message == "seat_limit"
+}
 func Failure(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case seatLimit(err):
+		code, status = "seat_limit", 409
 	case errors.Is(err, access.ErrInput):
 		code, status = "invalid_input", 422
 	case errors.Is(err, access.ErrDenied):

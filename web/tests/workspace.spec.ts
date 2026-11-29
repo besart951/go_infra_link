@@ -148,6 +148,11 @@ test("erklärt abgewiesene Anmeldungen und Einladungen auf Deutsch", async ({ pa
   await expect(page.getByRole("link", { name: "Anmelden" })).toBeVisible();
 });
 
+test("erklärt belegte Bearbeitungssitze beim Öffnen einer Einladung", async ({ page }) => {
+  await page.route("**/api/workspace", (route) => route.fulfill({ status: 401 }));
+  await page.goto("/workspace?error=seats");
+  await expect(page.getByText(/Für diese Einladung ist kein Bearbeitungssitz frei/)).toBeVisible();
+});
 test("lässt nach Entzug des aktiven Mandanten den verbleibenden auswählen", async ({ page }) => {
   await page.route("**/api/workspace", (route) =>
     route.fulfill({

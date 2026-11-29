@@ -130,7 +130,9 @@ func (a *App) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	session, err := a.store.StartSession(ctx, access.Identity{Issuer: id.Issuer, Subject: id.Subject, Email: claims.Email}, invite)
 	if err != nil {
-		if errors.Is(err, access.ErrInvite) {
+		if seatLimit(err) {
+			http.Redirect(w, r, "/workspace?error=seats", http.StatusSeeOther)
+		} else if errors.Is(err, access.ErrInvite) {
 			http.Redirect(w, r, "/workspace?error=invitation", http.StatusSeeOther)
 		} else {
 			reject()

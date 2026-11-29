@@ -101,6 +101,8 @@
     delete initial.infralinkInvite;
     if (query.get("error") === "invitation") {
       message = "Die Einladung ist ungültig, abgelaufen oder gehört zu einem anderen Konto. Bitte fordern Sie eine neue Einladung an.";
+    } else if (query.get("error") === "seats") {
+      message = "Für diese Einladung ist kein Bearbeitungssitz frei. Bitte wenden Sie sich an die für das Abo verantwortliche Person.";
     } else if (query.get("error") === "login") {
       message = "Die Anmeldung konnte nicht abgeschlossen werden. Bitte melden Sie sich erneut an.";
     }
@@ -117,6 +119,7 @@
   <header>
     <div class="topbar">
       <span class="wordmark">InfraLink</span>
+      <a class="billing-nav" href="/abo">Abonnemente</a>
       {#if phase === "ready" && workspace}
         <div class="account">
           <span>{workspace.email}</span>
@@ -195,3 +198,13 @@
     <p role="status">{message}</p>
   </main>
 </div>
+
+<style>
+  .billing-nav {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    color: var(--muted);
+    text-underline-offset: 0.2em;
+  }
+</style>

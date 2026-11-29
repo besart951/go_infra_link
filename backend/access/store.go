@@ -184,6 +184,9 @@ type Actor struct {
 }
 
 func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error) {
+	return projectScope(ctx, tx, token, project, false)
+}
+func projectScope(ctx context.Context, tx pgx.Tx, token, project string, changingSeats bool) (Actor, error) {
 	var actor Actor
 	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions
   WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, Digest(token)).Scan(&actor.Person, &actor.Tenant)
@@ -197,6 +200,14 @@ func Scope(ctx context.Context, tx pgx.Tx, token, project string) (Actor, error)
 		return actor, ErrDenied
 	}
 	actor.Project = project
+	// A billing state change and an active writer serialize on the subscription.
+	subscriptionLock := "SELECT tenant_id FROM company_subscriptions WHERE tenant_id=$1 FOR SHARE"
+	if changingSeats {
+		subscriptionLock = "SELECT tenant_id FROM company_subscriptions WHERE tenant_id=$1 FOR UPDATE"
+	}
+	if _, err = tx.Exec(ctx, subscriptionLock, actor.Tenant); err != nil {
+		return actor, err
+	}
 	err = tx.QueryRow(ctx, `SELECT a.role,a.can_write FROM project_access a
   JOIN memberships m USING (tenant_id,person_id) JOIN project_members pm USING (tenant_id,person_id,project_id)
   JOIN projects p ON p.tenant_id=a.tenant_id AND p.id=a.project_id
