@@ -26,6 +26,8 @@ For real-database and browser verification install Chromium once with `pnpm --fi
 
 See [sign-in and project access](docs/identity.md) for the local test accounts, session contract and provider configuration.
 
+The [worker and recovery guide](docs/operations.md) covers workbook transfer, handoff reports, operational signals and the fresh-database restore check.
+
 ## Agent setup
 
 Open the repository root in your coding agent. Review and approve its project configuration when prompted. Each agent uses [AGENTS.md](AGENTS.md) and the official [Svelte MCP](https://svelte.dev/docs/ai/mcp).

@@ -1,0 +1,258 @@
+package jobs
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/editor"
+	"github.com/jackc/pgx/v5"
+	"github.com/xuri/excelize/v2"
+)
+
+var columns = []string{"ID", "Art", "Feldgerät-ID", "Revision", "Kennzeichen", "Name", "Festtext", "Softwaretyp", "Softwarenummer", "System-ID", "Gerätetyp-ID", "Alarm-ID"}
+var fields = []string{"designation", "name", "fixedText", "softwareType", "softwareNumber"}
+
+func put(book *excelize.File, sheet string, row int, values []string) error {
+	for i, value := range values {
+		cell, err := excelize.CoordinatesToCellName(i+1, row)
+		if err != nil {
+			return err
+		}
+		if err = book.SetCellStr(sheet, cell, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type bookRow struct {
+	row                editor.Row
+	system, typ, alarm string
+}
+
+func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor) ([]bookRow, error) {
+	rows, err := tx.Query(ctx, `SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,r.fields,
+  coalesce(d.system_id::text,''),coalesce(d.type_id::text,''),coalesce(d.alarm_id::text,'')
+  FROM editor_rows r LEFT JOIN device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
+  WHERE r.tenant_id=$1 AND r.project_id=$2 ORDER BY r.kind DESC,r.id LIMIT 5001`, a.Tenant, a.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []bookRow
+	for rows.Next() {
+		var r bookRow
+		if err = rows.Scan(&r.row.ID, &r.row.Kind, &r.row.ParentID, &r.row.Revision, &r.row.Values, &r.system, &r.typ, &r.alarm); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if len(out) > 5000 {
+		return nil, Detail{Code: "invalid_workbook"}
+	}
+	return out, rows.Err()
+}
+func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "Projekt"); err != nil {
+		return nil, err
+	}
+	if err := put(book, "Projekt", 1, []string{"InfraLink 1", a.Tenant, a.Project}); err != nil {
+		return nil, err
+	}
+	if _, err := book.NewSheet("Geräte"); err != nil {
+		return nil, err
+	}
+	if err := put(book, "Geräte", 1, columns); err != nil {
+		return nil, err
+	}
+	records, err := projectRows(ctx, tx, a)
+	if err != nil {
+		return nil, err
+	}
+	for i, rec := range records {
+		r := rec.row
+		v := []string{r.ID, r.Kind, r.ParentID, strconv.FormatInt(r.Revision, 10)}
+		for _, f := range fields {
+			v = append(v, r.Values[f])
+		}
+		v = append(v, rec.system, rec.typ, rec.alarm)
+		if err = put(book, "Geräte", i+2, v); err != nil {
+			return nil, err
+		}
+	}
+	if _, err = book.NewSheet("Anlagen"); err != nil {
+		return nil, err
+	}
+	if err = put(book, "Anlagen", 1, []string{"ID", "Art", "Name", "Adresse"}); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, "SELECT id::text,kind,name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind,name,id", a.Tenant, a.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	i := 2
+	for rows.Next() {
+		var id, kind, name, ip string
+		if err = rows.Scan(&id, &kind, &name, &ip); err != nil {
+			return nil, err
+		}
+		if err = put(book, "Anlagen", i, []string{id, kind, name, ip}); err != nil {
+			return nil, err
+		}
+		i++
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	book.SetActiveSheet(1)
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		return nil, err
+	}
+	if buf.Len() > 2<<20 {
+		return nil, Detail{Code: "invalid_workbook"}
+	}
+	return buf.Bytes(), nil
+}
+func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op string, data []byte) error {
+	opts := excelize.Options{UnzipSizeLimit: 16 << 20, UnzipXMLSizeLimit: 16 << 20, RawCellValue: true}
+	book, err := excelize.OpenReader(bytes.NewReader(data), opts)
+	if err != nil {
+		return Detail{Code: "invalid_workbook"}
+	}
+	defer book.Close()
+	meta, err := book.GetRows("Projekt", opts)
+	if err != nil || len(meta) != 1 || len(meta[0]) != 3 || meta[0][0] != "InfraLink 1" || meta[0][1] != a.Tenant || meta[0][2] != a.Project {
+		return Detail{Code: "invalid_workbook"}
+	}
+	it, err := book.Rows("Geräte")
+	if err != nil {
+		return Detail{Code: "invalid_workbook"}
+	}
+	defer it.Close()
+	if !it.Next() {
+		return Detail{Code: "invalid_workbook"}
+	}
+	header, err := it.Columns(opts)
+	if err != nil || strings.Join(header, "\x00") != strings.Join(columns, "\x00") {
+		return Detail{Code: "invalid_workbook"}
+	}
+	records, err := projectRows(ctx, tx, a)
+	if err != nil {
+		return err
+	}
+	known := map[string]bookRow{}
+	for _, r := range records {
+		known[r.row.ID] = r
+	}
+	seen := map[string]bool{}
+	line := 1
+	for it.Next() {
+		line++
+		if line > 5001 {
+			return Detail{Code: "invalid_workbook"}
+		}
+		values, err := it.Columns(opts)
+		if err != nil || len(values) > len(columns) {
+			return Detail{Code: "invalid_cell", Row: line}
+		}
+		for len(values) < len(columns) {
+			values = append(values, "")
+		}
+		for i := range columns {
+			cell, _ := excelize.CoordinatesToCellName(i+1, line)
+			formula, err := book.GetCellFormula("Geräte", cell)
+			if err != nil || formula != "" {
+				return Detail{"invalid_cell", line, columns[i]}
+			}
+		}
+		rec, ok := known[values[0]]
+		if !ok || seen[values[0]] {
+			return Detail{"invalid_cell", line, columns[0]}
+		}
+		seen[values[0]] = true
+		r := rec.row
+		if values[1] != r.Kind || values[2] != r.ParentID {
+			return Detail{"invalid_cell", line, columns[2]}
+		}
+		if values[3] != strconv.FormatInt(r.Revision, 10) {
+			return Detail{"stale_revision", line, columns[3]}
+		}
+		refs := []string{rec.system, rec.typ, rec.alarm}
+		for i, ref := range refs {
+			if values[9+i] != ref {
+				return Detail{"invalid_cell", line, columns[9+i]}
+			}
+		}
+		for i, field := range fields {
+			old, exists := r.Values[field]
+			value := values[4+i]
+			if old == value {
+				continue
+			}
+			if !exists {
+				return Detail{"invalid_cell", line, columns[4+i]}
+			}
+			change, err := editor.SaveTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, i)})
+			if err != nil {
+				var conflict editor.Conflict
+				var invalid editor.Invalid
+				if errors.As(err, &conflict) {
+					return Detail{"stale_revision", line, columns[3]}
+				}
+				if errors.As(err, &invalid) {
+					return Detail{"invalid_cell", line, columns[4+i]}
+				}
+				return err
+			}
+			r = change.Row
+		}
+	}
+	if err = it.Error(); err != nil {
+		return Detail{Code: "invalid_workbook"}
+	}
+	return nil
+}
+func handoff(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
+	rows, err := tx.Query(ctx, "SELECT name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND kind='controller' AND (trim(name)='' OR trim(address)='') ORDER BY name,id", a.Tenant, a.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	w.Comma = '\t'
+	if err = w.Write([]string{"Steuerung", "Fehlende Angabe"}); err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var name, ip string
+		if err = rows.Scan(&name, &ip); err != nil {
+			return nil, err
+		}
+		label := "IP-Adresse"
+		if name == "" {
+			label = "Name"
+		}
+		if name != "" && strings.ContainsAny(name[:1], "=+-@") {
+			name = "'" + name
+		}
+		if err = w.Write([]string{name, label}); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), w.Error()
+}

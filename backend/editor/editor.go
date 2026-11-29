@@ -110,8 +110,12 @@ func (s Store) Save(ctx context.Context, token, project string, e Edit) (Change,
 }
 
 func SaveTx(ctx context.Context, tx pgx.Tx, token, project string, e Edit) (Change, error) {
+	return SaveTxHash(ctx, tx, access.Digest(token), project, e)
+}
+
+func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit) (Change, error) {
 	var saved Change
-	a, err := access.Scope(ctx, tx, token, project)
+	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
 		return saved, err
 	}

@@ -16,7 +16,7 @@ func getNode(ctx context.Context, tx pgx.Tx, a access.Actor, id string) (Node, e
 
 // Updating a shared ancestor also changes every project that directly links a
 // descendant. Require current write authority throughout the affected subtree.
-func subtreeRights(ctx context.Context, tx pgx.Tx, token string, a access.Actor, node string) error {
+func subtreeRights(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, node string) error {
 	rows, err := tx.Query(ctx, `WITH RECURSIVE subtree(id) AS (SELECT $2::uuid UNION ALL SELECT n.id FROM facility_nodes n JOIN subtree s ON n.parent_id=s.id WHERE n.tenant_id=$1)
  SELECT DISTINCT f.project_id::text FROM project_facilities f JOIN subtree s ON s.id=f.id WHERE f.tenant_id=$1 ORDER BY f.project_id::text`, a.Tenant, node)
 	if err != nil {
@@ -27,7 +27,7 @@ func subtreeRights(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 		return err
 	}
 	for _, id := range ids {
-		scope, err := access.Scope(ctx, tx, token, id)
+		scope, err := access.ScopeHash(ctx, tx, key, id)
 		if err != nil {
 			return err
 		}
@@ -38,6 +38,9 @@ func subtreeRights(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 	return nil
 }
 func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c Change) (Result, error) {
+	return nodeChangeKey(ctx, tx, access.Digest(token), a, c)
+}
+func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c Change) (Result, error) {
 	var result Result
 	var old Node
 	var err error
@@ -55,7 +58,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 		return result, err
 	}
 	if c.Action == "node.link" || c.Action == "node.unlink" {
-		dest, err := access.Scope(ctx, tx, token, c.Project)
+		dest, err := access.ScopeHash(ctx, tx, key, c.Project)
 		if err != nil {
 			return result, err
 		}
@@ -63,7 +66,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 			return result, access.ErrDenied
 		}
 		if c.Action == "node.link" {
-			if err = subtreeRights(ctx, tx, token, a, old.ID); err != nil {
+			if err = subtreeRights(ctx, tx, key, a, old.ID); err != nil {
 				return result, err
 			}
 			if _, err = tx.Exec(ctx, "INSERT INTO facility_links VALUES($1,$2,$3) ON CONFLICT DO NOTHING", a.Tenant, c.Project, old.ID); err != nil {
@@ -96,7 +99,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 		return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 	}
 	if old.ID != "" {
-		if err = subtreeRights(ctx, tx, token, a, old.ID); err != nil {
+		if err = subtreeRights(ctx, tx, key, a, old.ID); err != nil {
 			return result, err
 		}
 	}
@@ -135,7 +138,7 @@ func nodeChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c 
 		if parent.Kind != required {
 			return result, access.ErrInput
 		}
-		if err = subtreeRights(ctx, tx, token, a, parent.ID); err != nil {
+		if err = subtreeRights(ctx, tx, key, a, parent.ID); err != nil {
 			return result, err
 		}
 	}
