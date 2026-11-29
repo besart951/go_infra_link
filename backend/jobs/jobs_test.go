@@ -170,6 +170,16 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if err != nil || !strings.Contains(string(reportBytes), "PLC 01\tIP-Adresse") {
 		t.Fatal("handoff", err)
 	}
+	abandoned := admit(Request{Kind: "export", Operation: rand.Text()})
+	if _, err = pool.Exec(ctx, "UPDATE project_jobs SET status='running',attempts=3,lease=gen_random_uuid(),lease_until=now()-interval '1 second' WHERE id=$1", abandoned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Next(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j := process(abandoned); j.Status != "failed" {
+		t.Fatal("exhausted claim")
+	}
 	guestID := rand.Text()
 	email := guestID + "@example.test"
 	invite, _, err := accounts.Invite(ctx, owner, p, email, "reader")

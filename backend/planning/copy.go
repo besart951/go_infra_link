@@ -25,6 +25,16 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 	if err = lockStructure(ctx, tx, from.Tenant); err != nil {
 		return err
 	}
+	if _, err = tx.Exec(ctx, "SELECT project_id FROM project_streams WHERE tenant_id=$1 AND project_id IN ($2,$3) ORDER BY project_id FOR UPDATE", from.Tenant, source, target); err != nil {
+		return err
+	}
+	var size int
+	if err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM project_facilities WHERE tenant_id=$1 AND project_id=$2)+(SELECT count(*) FROM editor_rows WHERE tenant_id=$1 AND project_id=$2)", from.Tenant, source).Scan(&size); err != nil {
+		return err
+	}
+	if size > 5000 {
+		return access.ErrInput
+	}
 	root, err := getNode(ctx, tx, from, cabinet)
 	if err != nil {
 		return err

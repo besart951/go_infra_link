@@ -94,13 +94,16 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 	if err = put(book, "Anlagen", 1, []string{"ID", "Art", "Name", "Adresse"}); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, "SELECT id::text,kind,name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind,name,id", a.Tenant, a.Project)
+	rows, err := tx.Query(ctx, "SELECT id::text,kind,name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind,name,id LIMIT 5001", a.Tenant, a.Project)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	i := 2
 	for rows.Next() {
+		if i > 5001 {
+			return nil, Detail{Code: "invalid_workbook"}
+		}
 		var id, kind, name, ip string
 		if err = rows.Scan(&id, &kind, &name, &ip); err != nil {
 			return nil, err
@@ -223,7 +226,7 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 	return nil
 }
 func handoff(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
-	rows, err := tx.Query(ctx, "SELECT name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND kind='controller' AND (trim(name)='' OR trim(address)='') ORDER BY name,id", a.Tenant, a.Project)
+	rows, err := tx.Query(ctx, "SELECT name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND kind='controller' AND (trim(name)='' OR trim(address)='') ORDER BY name,id LIMIT 5001", a.Tenant, a.Project)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +237,12 @@ func handoff(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
 	if err = w.Write([]string{"Steuerung", "Fehlende Angabe"}); err != nil {
 		return nil, err
 	}
+	count := 0
 	for rows.Next() {
+		count++
+		if count > 5000 {
+			return nil, Detail{Code: "invalid_target"}
+		}
 		var name, ip string
 		if err = rows.Scan(&name, &ip); err != nil {
 			return nil, err

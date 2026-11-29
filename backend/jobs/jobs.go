@@ -9,6 +9,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/planning"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"log/slog"
 	"time"
 )
 
@@ -142,11 +143,15 @@ type claim struct{ ID, Lease string }
 
 func (s Store) claim(ctx context.Context) (claim, error) {
 	var c claim
-	err := s.Pool.QueryRow(ctx, `WITH candidate AS (SELECT id FROM project_jobs WHERE status='queued' OR (status='running' AND lease_until<clock_timestamp()) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
+	err := s.Pool.QueryRow(ctx, `WITH exhausted AS (UPDATE project_jobs SET status='failed',finished_at=now(),lease=NULL,lease_until=NULL,detail='{"code":"job_failed"}'
+ WHERE status='running' AND lease_until<clock_timestamp() AND attempts>=3),
+ candidate AS (SELECT id FROM project_jobs WHERE attempts<3 AND (status='queued' OR (status='running' AND lease_until<clock_timestamp())) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE project_jobs j SET status='running',lease=gen_random_uuid(),lease_until=clock_timestamp()+interval '2 minutes',attempts=attempts+1 FROM candidate c WHERE j.id=c.id RETURNING j.id::text,j.lease::text`).Scan(&c.ID, &c.Lease)
 	return c, err
 }
 func (s Store) finish(ctx context.Context, c claim) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var tenant, project, person string
 		var key, file []byte
@@ -232,6 +237,9 @@ func (s Store) Run(ctx context.Context) error {
 		worked, err := s.Next(ctx)
 		if err != nil && ctx.Err() != nil {
 			return nil
+		}
+		if err != nil {
+			slog.Warn("job processing unavailable")
 		}
 		if err != nil || !worked {
 			select {

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/billing"
+	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/testdb"
 	"testing"
 )
@@ -29,6 +30,10 @@ func TestSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, err = (editor.Store{Pool: pool}).Create(ctx, token, ws.ProjectID, editor.NewRow{Kind: "device", Values: map[string]string{"name": "Monitor", "designation": "M01"}, OperationID: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -48,8 +53,18 @@ func TestSignals(t *testing.T) {
  SELECT tenant_id,project_id,person_id,token_hash,'ops-synthetic-failure','handoff','{}','x','failed',now() FROM sessions WHERE token_hash=$1`, access.Digest(token)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = tx.Exec(ctx, `INSERT INTO project_jobs(tenant_id,project_id,actor_id,session_hash,operation_id,kind,request,input_hash,created_at)
+ SELECT tenant_id,project_id,person_id,token_hash,'ops-synthetic-delay','handoff','{}','x',now()-interval '10 minutes' FROM sessions WHERE token_hash=$1`, access.Digest(token)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, "UPDATE editor_changes SET occurred_at=now()-interval '1 minute' WHERE project_id=$1 AND tenant_id=$2", ws.ProjectID, ws.TenantID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at) VALUES($1,$2,$3,now()+interval '10 seconds')", ws.TenantID, ws.ProjectID, access.Digest(token)); err != nil {
+		t.Fatal(err)
+	}
 	after, err := Check(ctx, tx)
-	if err != nil || after.FailedJobs <= baseline.FailedJobs || after.JournalGaps <= baseline.JournalGaps || after.BillingDifferences <= baseline.BillingDifferences {
+	if err != nil || after.StalledStreams <= baseline.StalledStreams || after.DelayedJobs <= baseline.DelayedJobs || after.FailedJobs <= baseline.FailedJobs || after.JournalGaps <= baseline.JournalGaps || after.BillingDifferences <= baseline.BillingDifferences {
 		t.Fatalf("baseline %+v observed %+v %v", baseline, after, err)
 	}
 }
