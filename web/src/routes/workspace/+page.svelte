@@ -4,6 +4,7 @@
   import "../project.css";
   import "$lib/workspace/workspace.css";
   import { startInvitationLogin, logout, readWorkspace, roleNames, selectTenant, WorkspaceError, type Workspace } from "$lib/workspace/api";
+  import LiveEditor from "$lib/editor/LiveEditor.svelte";
   import InvitationForm from "$lib/workspace/InvitationForm.svelte";
 
   let workspace = $state.raw<Workspace | null>(null);
@@ -12,6 +13,7 @@
   let message = $state("");
   let tenantChoice = $state("");
   let projectChoice = $state("");
+  let requestedProject = $state("");
   let inviteToken = $state("");
   async function acceptInvitation() {
     if (pending) return;
@@ -33,13 +35,25 @@
     try {
       workspace = await readWorkspace();
       tenantChoice = workspace.tenantId;
-      if (!workspace.projects.some((entry) => entry.id === projectChoice)) {
+      if (requestedProject) {
+        projectChoice = requestedProject;
+      } else if (!workspace.projects.some((entry) => entry.id === projectChoice)) {
         projectChoice = workspace.projects.find((entry) => entry.id === workspace?.projectId)?.id ?? workspace.projects[0]?.id ?? "";
       }
       phase = "ready";
     } catch (error) {
       workspace = null;
       phase = error instanceof WorkspaceError && error.status === 401 ? "signed-out" : "error";
+    }
+  }
+
+  async function refreshAccess() {
+    const previous = workspace;
+    try {
+      const latest = await readWorkspace();
+      if (workspace === previous) workspace = latest;
+    } catch {
+      if (workspace === previous) await refresh();
     }
   }
 
@@ -81,6 +95,7 @@
 
   onMount(() => {
     const query = new URLSearchParams(window.location.search);
+    requestedProject = query.get("project") ?? "";
     const initial = window as Window & { infralinkInvite?: string };
     inviteToken = initial.infralinkInvite ?? "";
     delete initial.infralinkInvite;
@@ -147,7 +162,7 @@
             <p>{activeTenant.name}</p>
           {/if}
           <h2 id="project-heading">{project?.name ?? "Projekte"}</h2>
-          {#if workspace.projects.length > 1}
+          {#if workspace.projects.length > 1 && (!requestedProject || project)}
             <label for="project">Projekt auswählen</label>
             <select id="project" name="project" bind:value={projectChoice} disabled={pending}>
               {#each workspace.projects as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
@@ -157,7 +172,12 @@
             <dl><dt>Meine Rolle</dt><dd>{roleNames[project.role]}</dd></dl>
             {#if !project.canWrite}<p class="access-note">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
           {:else}
+            {#if requestedProject && workspace.tenantId}
+              <p>Sie haben keinen Zugriff auf dieses Projekt.</p>
+              <a href="/workspace" data-sveltekit-reload>Meine Projekte öffnen</a>
+            {:else}
             <p>{needsTenant ? "Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten." : "Für Ihr Konto ist kein Projekt freigegeben."}</p>
+            {/if}
           {/if}
         </section>
         {#if project?.role === "owner" && project.canWrite}
@@ -166,6 +186,11 @@
           {/key}
         {/if}
       </div>
+      {#if project}
+        {#key workspace.tenantId + "/" + project.id}
+          <LiveEditor projectId={project.id} onAccessChange={refreshAccess} />
+        {/key}
+      {/if}
     {/if}
     <p role="status">{message}</p>
   </main>
