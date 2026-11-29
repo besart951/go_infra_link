@@ -6,11 +6,12 @@ mode=${1:-dev}
 case "$mode" in dev|smoke) ;; *) exit 2 ;; esac
 api_port=${INFRALINK_API_PORT:-8780}
 web_port=${INFRALINK_WEB_PORT:-5187}
+oidc_port=${INFRALINK_OIDC_PORT:-5556}
 if [[ "$mode" == smoke ]]; then
-  read -r free_api free_web < <(node --input-type=module <<'JS'
+  read -r free_api free_web free_oidc < <(node --input-type=module <<'JS'
 import net from "node:net";
 const ports = [];
-for (let i = 0; i < 2; i++) {
+for (let i = 0; i < 3; i++) {
   const server = net.createServer();
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   ports.push(server);
@@ -21,8 +22,9 @@ JS
 )
   api_port=${INFRALINK_API_PORT:-$free_api}
   web_port=${INFRALINK_WEB_PORT:-$free_web}
+  oidc_port=${INFRALINK_OIDC_PORT:-$free_oidc}
 fi
-for port in "$api_port" "$web_port"; do
+for port in "$api_port" "$web_port" "$oidc_port"; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
     echo "Local port $port is already in use." >&2
     exit 1
@@ -31,13 +33,15 @@ done
 
 workspace=$(mktemp -d)
 database=""
+dex=""
 api=""
 web=""
 cleanup() {
   if [[ -n "$web" ]]; then kill -- "-$web" 2>/dev/null || true; fi
   if [[ -n "$api" ]]; then kill "$api" 2>/dev/null || true; fi
   if [[ -n "$database" ]]; then docker rm -fv "$database" >/dev/null || true; fi
-  rm -f "$workspace/api"
+  if [[ -n "$dex" ]]; then docker rm -fv "$dex" >/dev/null || true; fi
+  rm -f "$workspace/api" "$workspace/dex.yaml" "$workspace/login-password"
   rmdir "$workspace" || true
 }
 trap cleanup EXIT
@@ -55,6 +59,7 @@ export INFRALINK_LISTEN="127.0.0.1:$api_port"
 export INFRALINK_API_ORIGIN="http://$INFRALINK_LISTEN"
 export INFRALINK_WEB_URL="http://127.0.0.1:$web_port"
 export INFRALINK_DEV_PREVIEW=1
+source scripts/dex-fixture.sh
 for ((i=0; i<60; i++)); do
   if docker exec "$database" pg_isready -h 127.0.0.1 -U postgres -d "$db_name" >/dev/null; then break; fi
   sleep 1

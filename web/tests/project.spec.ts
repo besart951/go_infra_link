@@ -4,7 +4,7 @@ test("zeigt das gespeicherte Demoprojekt aus der API", async ({ page }) => {
   const fetched = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/demo/project" && response.ok(),
   );
-  await page.goto("/");
+  await page.goto("/demo");
   const project = await (await fetched).json();
   expect(project.name).toBe("Schulhaus Sonnenrain");
   await expect(page.getByRole("heading", { name: project.name })).toBeVisible();
@@ -17,7 +17,7 @@ test("zeigt das gespeicherte Demoprojekt aus der API", async ({ page }) => {
 
 test("erklärt einen Verbindungsfehler und erlaubt den erneuten Abruf", async ({ page }) => {
   await page.route("**/api/demo/project", (route) => route.abort(), { times: 1 });
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Das Projekt konnte nicht geladen werden.")).toBeVisible();
   const retry = page.getByRole("button", { name: "Erneut laden" });
   await page.keyboard.press("Tab");
@@ -28,7 +28,7 @@ test("erklärt einen Verbindungsfehler und erlaubt den erneuten Abruf", async ({
 
 test("kennzeichnet ein fehlendes Projekt", async ({ page }) => {
   await page.route("**/api/demo/project", (route) => route.fulfill({ status: 404 }));
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Kein Demoprojekt vorhanden.")).toBeVisible();
 });
 
@@ -40,7 +40,7 @@ test("zeigt während des Abrufs den Ladezustand und danach den gelieferten Proje
     await response.promise;
     await route.fulfill({ json: { id: "test-217", name: "Werkhof Birkenweg" } });
   });
-  await page.goto("/");
+  await page.goto("/demo");
   try {
     await expect(page.getByText("Projekt wird geladen …")).toBeVisible();
   } finally {

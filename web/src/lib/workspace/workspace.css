@@ -1,0 +1,115 @@
+.workspace {
+  color-scheme: light dark;
+}
+.workspace .workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.workspace .workspace-panel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: clamp(20px, 4vw, 32px);
+  min-width: 0;
+}
+.workspace .workspace-panel h2 {
+  margin-block: 0 20px;
+}
+.workspace .workspace-panel form + h2,
+.workspace .workspace-panel p + h2 {
+  margin-top: 16px;
+}
+.workspace label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  margin-block: 16px 4px;
+}
+.workspace select,
+.workspace input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 1rem;
+  min-height: 40px;
+}
+.workspace [aria-invalid="true"] {
+  border-width: 2px;
+}
+.workspace .secondary {
+  color: var(--foreground);
+  background: var(--background);
+  border-color: var(--muted);
+  margin: 0;
+}
+.workspace .primary-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  border-radius: 6px;
+  padding: 8px 16px;
+  background: var(--foreground);
+  color: var(--background);
+  text-decoration: none;
+  font-weight: 500;
+}
+.workspace .primary-link + .workspace-grid {
+  margin-top: 20px;
+}
+.workspace :is(input, select, a):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.workspace .field-action,
+.workspace .account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.workspace .field-action button {
+  flex: none;
+}
+.workspace .account {
+  min-width: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.workspace .account span {
+  overflow-wrap: anywhere;
+}
+.workspace dd {
+  font-family: inherit;
+}
+.workspace .access-note,
+.workspace p[role="status"]:not(:empty) {
+  margin-top: 12px;
+}
+.workspace button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (max-width: 760px) {
+  .workspace .workspace-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .workspace .topbar {
+    flex-wrap: wrap;
+    padding-block: 12px;
+  }
+  .workspace .account {
+    flex-wrap: wrap;
+  }
+}
+@media (pointer: coarse) {
+  .workspace :is(input, button, select, .primary-link) {
+    min-height: 48px;
+  }
+}
