@@ -14,14 +14,20 @@ done
 docker exec "$source_db" pg_dump -U postgres -Fc infralink_test | docker exec -i "$destination" pg_restore --exit-on-error --no-owner -U postgres -d infralink_restore
 fingerprint() {
   docker exec -i "$1" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d "$2" <<'SQL'
-SELECT count(*), md5(coalesce(string_agg(to_jsonb(p)::text, '' ORDER BY tenant_id,id),'')) FROM projects p;
-SELECT count(*), md5(coalesce(string_agg(to_jsonb(e)::text, '' ORDER BY tenant_id,project_id,cursor),'')) FROM editor_changes e;
-SELECT count(*), md5(coalesce(string_agg(to_jsonb(a)::text, '' ORDER BY tenant_id,project_id,entry_id),'')) FROM planning_history a;
-SELECT count(*), md5(coalesce(string_agg(to_jsonb(j)::text, '' ORDER BY id),'')) FROM project_jobs j;
-SELECT count(*), md5(coalesce(string_agg(to_jsonb(s)::text, '' ORDER BY tenant_id),'')) FROM company_subscriptions s;
+SELECT format(
+  'SELECT %L, count(*), md5(coalesce(string_agg(to_jsonb(r)::text, %L ORDER BY to_jsonb(r)::text COLLATE "C"), %L)) FROM %I AS r',
+  relation, '', '', relation)
+FROM unnest(ARRAY[
+  'projects','memberships','project_members','phase_grants','org_teams','org_team_members','org_phases','org_roles',
+  'org_role_rights','project_role_scopes','project_role_assignments','organization_audit','facility_nodes','facility_links',
+  'device_assignments','device_project_overrides','planning_catalog','editor_rows','editor_changes','project_streams',
+  'editor_batch_receipts','editor_invalidations','planning_history','project_templates','template_versions','template_origins',
+  'project_jobs','copied_devices','company_subscriptions'
+]) AS relation ORDER BY relation
+\gexec
 SQL
 }
 original=$(fingerprint "$source_db" infralink_test)
 restored=$(fingerprint "$destination" infralink_restore)
 [[ "$original" == "$restored" ]] || { echo 'Restore verification failed.' >&2; exit 1; }
-echo 'Fresh PostgreSQL restore verified for projects, edit history, planning history, jobs and subscriptions.'
+echo 'Fresh PostgreSQL restore verified for memberships, roles, assets, catalogues, BACnet values, template versions, journals, jobs and subscriptions.'
