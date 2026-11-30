@@ -103,7 +103,7 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
     expect((await snapshot()).canWrite).toBe(true);
     const liveEditor = await guest.newPage();
     await liveEditor.goto("/workspace?project=" + project.id);
-    await expect(liveEditor.getByText("Bearbeiten", { exact: true })).toBeVisible();
+    await expect(liveEditor.getByText("Live verbunden", { exact: true })).toBeVisible();
     await navigate(guestPage, "Teams");
     await expect(guestPage.getByRole("article", { name: "Fachplanung" })).toContainText(guestEmail);
     await expect(guestPage.getByRole("button", { name: "Mitglied hinzufügen" })).toHaveCount(0);
@@ -119,11 +119,9 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
       )
       .toBe(403);
     await expect(
-      liveEditor.getByText("Sie haben keinen Zugriff mehr auf dieses Projekt."),
+      liveEditor.getByText("Sie haben keinen Zugriff auf dieses Projekt.", { exact: true }),
     ).toBeVisible();
-    await expect(liveEditor.getByRole("textbox", { name: "Feldgeräte durchsuchen" })).toHaveCount(
-      0,
-    );
+    await expect(liveEditor.getByRole("table")).toHaveCount(0);
   } finally {
     await guest.close();
   }
