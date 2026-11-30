@@ -10,35 +10,47 @@ import (
 )
 
 type Binding struct {
+	Sources      map[string]string `json:"sources,omitempty"`
+	Edited       []string          `json:"editedFields,omitempty"`
+	Reset        []string          `json:"resetFields,omitempty"`
 	DefinitionID string            `json:"definitionId"`
 	Revision     int64             `json:"revision"`
 	Values       map[string]string `json:"values"`
 }
 
 type Field struct {
-	ID       string `json:"fieldId"`
-	Required bool   `json:"required"`
-	Default  string `json:"defaultValue"`
-	Unit     string `json:"unitId"`
+	MappingID  string          `json:"mappingId,omitempty"`
+	Key        string          `json:"key,omitempty"`
+	Group      string          `json:"group,omitempty"`
+	Editable   *bool           `json:"editable,omitempty"`
+	Validation json.RawMessage `json:"validation,omitempty"`
+	ID         string          `json:"fieldId"`
+	Required   bool            `json:"required"`
+	Default    string          `json:"defaultValue"`
+	Unit       string          `json:"unitId"`
 }
 type StateValue struct {
 	Position int    `json:"position"`
 	Text     string `json:"text"`
 }
 type Metadata struct {
-	Reference   *int64       `json:"referenceNumber,omitempty"`
-	Values      []StateValue `json:"values,omitempty"`
-	Number      *int         `json:"number,omitempty"`
-	Category    string       `json:"eventCategory,omitempty"`
-	Description string       `json:"internalDescription,omitempty"`
-	Meaning     string       `json:"meaning,omitempty"`
-	Abnormal    *int         `json:"normNotNormal,omitempty"`
-	Fault       *int         `json:"normError,omitempty"`
-	Normal      *int         `json:"normNormal,omitempty"`
-	Symbol      string       `json:"symbol,omitempty"`
-	Type        string       `json:"type,omitempty"`
-	AlarmType   string       `json:"alarmTypeId,omitempty"`
-	Fields      []Field      `json:"fields,omitempty"`
+	Inherit      bool         `json:"useTypeFields,omitempty"`
+	TypeRevision int64        `json:"typeRevision,omitempty"`
+	Overrides    []Override   `json:"overrides,omitempty"`
+	DefaultUnit  string       `json:"defaultUnitId,omitempty"`
+	Reference    *int64       `json:"referenceNumber,omitempty"`
+	Values       []StateValue `json:"values,omitempty"`
+	Number       *int         `json:"number,omitempty"`
+	Category     string       `json:"eventCategory,omitempty"`
+	Description  string       `json:"internalDescription,omitempty"`
+	Meaning      string       `json:"meaning,omitempty"`
+	Abnormal     *int         `json:"normNotNormal,omitempty"`
+	Fault        *int         `json:"normError,omitempty"`
+	Normal       *int         `json:"normNormal,omitempty"`
+	Symbol       string       `json:"symbol,omitempty"`
+	Type         string       `json:"type,omitempty"`
+	AlarmType    string       `json:"alarmTypeId,omitempty"`
+	Fields       []Field      `json:"fields,omitempty"`
 }
 
 func (m Metadata) EffectiveFields(legacyParent string) []Field {

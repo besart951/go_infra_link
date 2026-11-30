@@ -24,8 +24,15 @@ type RowDraft struct {
 	Delete           bool              `json:"delete"`
 }
 
+type DraftTemplate struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Index   int    `json:"index"`
+}
+
 type NewDraft struct {
 	SystemID string            `json:"systemId,omitempty"`
+	Template *DraftTemplate    `json:"templateSource,omitempty"`
 	DraftID  string            `json:"draftId"`
 	Kind     string            `json:"kind"`
 	ParentID string            `json:"parentId"`
@@ -137,10 +144,14 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			values = maps.Clone(values)
 			delete(values, "softwareReferenceId")
 		}
-		change, err := createTxHash(ctx, tx, key, a.Project, NewRow{
+		prior, err := draftAlarmSource(ctx, tx, a, draft)
+		if err != nil {
+			return result, BatchError{draft.DraftID, err}
+		}
+		change, err := createWithOrigin(ctx, tx, key, a.Project, NewRow{
 			Kind: draft.Kind, ParentID: parent, Values: values, SystemID: draft.SystemID,
 			OperationID: fmt.Sprintf("%s:create:%d", batch.OperationID, i),
-		}, false)
+		}, manualAlarm, prior, false)
 		if err != nil {
 			return result, BatchError{draft.DraftID, err}
 		}
@@ -185,10 +196,10 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			if _, typeEdited := draft.Values["apparatId"]; typeEdited {
 				// Both catalog selections form one logical change. Clear the old
 				// dependent type before validating the new part and its new type.
-				cleared, err := saveTxHash(ctx, tx, key, a.Project, Edit{
+				cleared, err := saveWithOrigin(ctx, tx, key, a.Project, Edit{
 					RowID: draft.ID, Field: "apparatId", Value: "", ExpectedRevision: revision,
 					OperationID: fmt.Sprintf("%s:edit:%d:clear-type", batch.OperationID, i),
-				}, false)
+				}, manualAlarm, false)
 				if err != nil {
 					return result, BatchError{draft.ID, err}
 				}
@@ -206,10 +217,10 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 				}
 			}
 			var err error
-			change, err = saveTxHash(ctx, tx, key, a.Project, Edit{
+			change, err = saveWithOrigin(ctx, tx, key, a.Project, Edit{
 				RowID: draft.ID, Field: field, Value: value, ExpectedRevision: revision,
 				OperationID: fmt.Sprintf("%s:edit:%d:%d", batch.OperationID, i, j),
-			}, false)
+			}, manualAlarm, false)
 			if err != nil {
 				return result, BatchError{draft.ID, err}
 			}

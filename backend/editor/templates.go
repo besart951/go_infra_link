@@ -32,6 +32,9 @@ func (s Store) templateBody(ctx context.Context, token, project, id, rawVersion 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return access.ErrDenied
 		}
+		if err == nil {
+			body, err = refreshTemplateBody(ctx, tx, a.Tenant, body)
+		}
 		return err
 	})
 	return body, err

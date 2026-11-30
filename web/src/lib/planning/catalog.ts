@@ -10,13 +10,30 @@ export const alarmTypes = {
   json: "JSON",
 } as const;
 export type AlarmFieldType = keyof typeof alarmTypes;
+export type ValidationRules = Record<string, unknown>;
+export type AlarmOverride = {
+  fieldId: string;
+  required?: boolean;
+  defaultValue?: string;
+  unitId?: string;
+  validation?: ValidationRules;
+};
 export type AlarmField = {
+  mappingId?: string;
+  key?: string;
+  group?: string;
+  editable?: boolean;
+  validation?: ValidationRules;
   fieldId: string;
   required: boolean;
   defaultValue: string;
   unitId: string;
 };
 export type CatalogMetadata = {
+  useTypeFields?: boolean;
+  typeRevision?: number;
+  overrides?: AlarmOverride[];
+  defaultUnitId?: string;
   referenceNumber?: number;
   values?: { position: number; text: string }[];
   symbol?: string;
@@ -49,7 +66,8 @@ export function draftMetadata(kind: EntryKind, entry?: Entry): CatalogMetadata {
         text: metadata.values?.find((item) => item.position === i + 1)?.text ?? "",
       })),
     };
-  if (kind === "alarm_field") return { type: metadata.type ?? "string" };
+  if (kind === "alarm_field") return { ...metadata, type: metadata.type ?? "string" };
+  if (kind === "alarm_type") return { ...metadata, fields: metadata.fields ?? [] };
   if (kind === "alarm_definition")
     return { ...metadata, fields: entry ? structuredClone(effectiveFields(entry)) : [] };
   return metadata;

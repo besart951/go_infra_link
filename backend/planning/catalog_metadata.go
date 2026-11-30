@@ -20,7 +20,7 @@ func catalogText(v string, n int) bool {
 func catalogMetadata(ctx context.Context, tx pgx.Tx, tenant, kind string, m alarms.Metadata) error {
 	allowed := map[string]string{
 		"state_text": "referenceNumber values", "notification_class": "number eventCategory internalDescription meaning normNotNormal normError normNormal",
-		"unit": "symbol", "alarm_field": "type", "alarm_definition": "alarmTypeId fields",
+		"unit": "symbol", "alarm_field": "type defaultUnitId", "alarm_type": "fields", "alarm_definition": "alarmTypeId fields useTypeFields typeRevision overrides",
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -70,6 +70,9 @@ func catalogMetadata(ctx context.Context, tx pgx.Tx, tenant, kind string, m alar
 			return invalidStructure("symbol")
 		}
 	case "alarm_field":
+		if err := checkCatalogReference(ctx, tx, tenant, m.DefaultUnit, "unit", "defaultUnitId"); err != nil {
+			return err
+		}
 		if !alarms.KnownType(m.Type) {
 			return invalidStructure("type")
 		}
@@ -80,28 +83,9 @@ func catalogMetadata(ctx context.Context, tx pgx.Tx, tenant, kind string, m alar
 		if err := checkCatalogReference(ctx, tx, tenant, m.AlarmType, "alarm_type", "alarmTypeId"); err != nil {
 			return err
 		}
-		seen := map[string]bool{}
-		for i, f := range m.Fields {
-			key := "fields." + strconv.Itoa(i)
-			if f.ID == "" || seen[f.ID] {
-				return invalidStructure(key + ".fieldId")
-			}
-			seen[f.ID] = true
-			var kind string
-			err := tx.QueryRow(ctx, "SELECT coalesce(metadata->>'type','string') FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_field'", tenant, f.ID).Scan(&kind)
-			if err == pgx.ErrNoRows {
-				return invalidStructure(key + ".fieldId")
-			}
-			if err != nil {
-				return err
-			}
-			if !alarms.ValueOK(kind, f.Default) {
-				return invalidStructure(key + ".defaultValue")
-			}
-			if err = checkCatalogReference(ctx, tx, tenant, f.Unit, "unit", key+".unitId"); err != nil {
-				return err
-			}
-		}
+		return validateMappedFields(ctx, tx, tenant, m.Fields)
+	case "alarm_type":
+		return validateMappedFields(ctx, tx, tenant, m.Fields)
 	}
 	return nil
 }
@@ -151,7 +135,7 @@ const catalogUsage = `SELECT
  (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2) +
  (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2)) +
  (SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND
-   (parent_id=$2 OR notification_id=$2 OR metadata->>'alarmTypeId'=$2::uuid::text OR EXISTS (
+   (parent_id=$2 OR notification_id=$2 OR metadata->>'alarmTypeId'=$2::uuid::text OR metadata->>'defaultUnitId'=$2::uuid::text OR EXISTS (
      SELECT 1 FROM jsonb_array_elements(metadata->'fields') f WHERE f->>'fieldId'=$2::uuid::text OR f->>'unitId'=$2::uuid::text))) +
  (SELECT count(*) FROM editor_rows WHERE tenant_id=$1 AND
    ($2::uuid::text IN (fields->>'systemPartId',fields->>'apparatId',fields->>'stateTextId',fields->>'notificationClassId')
@@ -160,3 +144,33 @@ const catalogUsage = `SELECT
    ($2::uuid::text IN (body->'assignment'->>'typeId',body->'assignment'->>'alarmId',body->'device'->>'systemPartId',body->'device'->>'apparatId') OR EXISTS(
     SELECT 1 FROM jsonb_array_elements(body->'children') c WHERE $2::uuid::text IN
     (c->>'stateTextId',c->>'notificationClassId',(nullif(c->>'alarm','')::jsonb)->>'definitionId') OR ((nullif(c->>'alarm','')::jsonb)->'values') ? $2::uuid::text)))`
+
+func validateMappedFields(ctx context.Context, tx pgx.Tx, tenant string, fields []alarms.Field) error {
+	seen := map[string]bool{}
+	for i, f := range fields {
+		key := "fields." + strconv.Itoa(i)
+		if f.ID == "" || seen[f.ID] {
+			return invalidStructure(key + ".fieldId")
+		}
+		seen[f.ID] = true
+		var kind string
+		err := tx.QueryRow(ctx, "SELECT coalesce(metadata->>'type','string') FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_field'", tenant, f.ID).Scan(&kind)
+		if err == pgx.ErrNoRows {
+			return invalidStructure(key + ".fieldId")
+		}
+		if err != nil {
+			return err
+		}
+		rules, err := alarms.ParseRules(kind, f.Validation)
+		if err != nil {
+			return invalidStructure(key + ".validation")
+		}
+		if !rules.Accepts(kind, f.Default) {
+			return invalidStructure(key + ".defaultValue")
+		}
+		if err = checkCatalogReference(ctx, tx, tenant, f.Unit, "unit", key+".unitId"); err != nil {
+			return err
+		}
+	}
+	return nil
+}

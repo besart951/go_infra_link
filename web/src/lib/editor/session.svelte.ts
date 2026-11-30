@@ -39,6 +39,7 @@ type NewDraft = {
   parentId: string;
   values: Values;
   systemId?: string;
+  templateSource?: { id: string; version: number; index: number };
 };
 type Batch = {
   operationId: string;
@@ -87,7 +88,9 @@ export class ProjectSession {
   private storageScope = "";
   private storageGeneration = editorDraftGeneration();
   private storageReady = $state(false);
-  error = $state<{ rowId: string; field: string; message: string } | null>(null);
+  error = $state<{ rowId: string; field: string; alarmFieldId?: string; message: string } | null>(
+    null,
+  );
   pending = $state(false);
   message = $state("");
   count = $derived(Object.keys(this.drafts).length + this.creates.length);
@@ -589,7 +592,7 @@ export class ProjectSession {
       },
     );
     if (!response.ok) throw new Error("template_unavailable");
-    return this.addTemplateDraft((await response.json()) as TemplateBody, designation);
+    return this.addTemplateDraft((await response.json()) as TemplateBody, designation, template);
   }
 
   async readProfileTemplate(profile: string, template: string, version: string) {
@@ -602,7 +605,7 @@ export class ProjectSession {
     return response.json() as Promise<TemplateBody & { name: string; revision: number }>;
   }
 
-  addTemplateDraft(body: TemplateBody, designation: string) {
+  addTemplateDraft(body: TemplateBody, designation: string, template?: Template) {
     if (!this.canWrite || this.locked) return;
     const values = { ...body.device, designation };
     delete values.number;
@@ -616,7 +619,16 @@ export class ProjectSession {
         if (values.softwareReferenceId)
           values.softwareReferenceId =
             mapping.get(values.softwareReferenceId) ?? values.softwareReferenceId;
-        return { draftId: ids[index], kind: "bacnet", parentId, values };
+        return {
+          draftId: ids[index],
+          kind: "bacnet",
+          parentId,
+          values,
+          templateSource:
+            template && entry.alarm
+              ? { id: template.id, version: template.version, index }
+              : undefined,
+        };
       }),
     ];
     return parentId;
@@ -772,7 +784,12 @@ export class ProjectSession {
         } else if (response.status === 422) {
           const message =
             "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.";
-          this.error = { rowId: body.rowId ?? "", field: body.field ?? "", message };
+          this.error = {
+            rowId: body.rowId ?? "",
+            field: body.field ?? "",
+            alarmFieldId: body.alarmFieldId,
+            message,
+          };
           this.message = message;
           if (body.field === "alarm") await this.refreshOptions();
         } else if ([401, 403, 404].includes(response.status)) {

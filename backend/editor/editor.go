@@ -85,10 +85,14 @@ func SaveTx(ctx context.Context, tx pgx.Tx, token, project string, e Edit) (Chan
 }
 
 func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit) (Change, error) {
-	return saveTxHash(ctx, tx, key, project, e, true)
+	return saveWithOrigin(ctx, tx, key, project, e, manualAlarm, true)
 }
 
-func saveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit, checkNumber bool) (Change, error) {
+// ImportTxHash labels changed workbook values using the verified worker context.
+func ImportTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit) (Change, error) {
+	return saveWithOrigin(ctx, tx, key, project, e, importedAlarm, true)
+}
+func saveWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit, origin alarmOrigin, checkNumber bool) (Change, error) {
 	var saved Change
 	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
@@ -137,11 +141,17 @@ func saveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 	if row.Revision != e.ExpectedRevision {
 		return saved, Conflict{row}
 	}
-	if err := validateField(ctx, tx, a, row, e.Field, e.Value); err != nil {
+	before := row.Values[e.Field]
+	stored := e.Value
+	if e.Field == "alarm" && row.Kind == "bacnet" {
+		stored, err = prepareAlarm(ctx, tx, a.Tenant, e.Value, before, origin)
+	} else {
+		err = validateField(ctx, tx, a, row, e.Field, e.Value)
+	}
+	if err != nil {
 		return saved, err
 	}
-	before := row.Values[e.Field]
-	row.Values[e.Field] = e.Value
+	row.Values[e.Field] = stored
 	row.Revision++
 	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, row.ID, row.Values, row.Revision)
 	var pe *pgconn.PgError

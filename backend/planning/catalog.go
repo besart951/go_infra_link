@@ -75,6 +75,9 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	metadata := old.Metadata
 	if c.Metadata != nil {
 		metadata = *c.Metadata
+		if err := resolveCatalogSchema(ctx, tx, a.Tenant, old, c.Kind, &metadata); err != nil {
+			return out, err
+		}
 		if err := catalogMetadata(ctx, tx, a.Tenant, c.Kind, metadata); err != nil {
 			return out, err
 		}
@@ -183,6 +186,16 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		return out, err
 	}
 	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision, c.Code, c.NumberMin, c.NumberMax, metadata}
+	if c.Kind == "alarm_type" && old.ID != "" {
+		if err := refreshDefinitions(ctx, tx, a, out, metadata); err != nil {
+			return out, err
+		}
+	}
+	if old.ID != "" && (c.Kind == "alarm_field" || c.Kind == "unit") {
+		if err := refreshSchemaUsers(ctx, tx, a, old.ID); err != nil {
+			return out, err
+		}
+	}
 	var before any
 	if old.ID != "" {
 		before = old
