@@ -1,9 +1,16 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { MediaQuery } from "svelte/reactivity";
   import "@fontsource-variable/geist/wght.css";
   import "../project.css";
   import "$lib/workspace/workspace.css";
   import { startInvitationLogin, logout, readWorkspace, roleNames, selectTenant, WorkspaceError, type Workspace } from "$lib/workspace/api";
+  import Network from "@lucide/svelte/icons/network";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
+  import WorkspaceShell from "$lib/workspace/WorkspaceShell.svelte";
+  import ProjectsView from "$lib/workspace/ProjectsView.svelte";
   import LiveEditor from "$lib/editor/LiveEditor.svelte";
   import InvitationForm from "$lib/workspace/InvitationForm.svelte";
 
@@ -14,6 +21,8 @@
   let tenantChoice = $state("");
   let projectChoice = $state("");
   let requestedProject = $state("");
+  const compact = new MediaQuery("(max-width: 899px)");
+  let showProjects = $state(false);
   let inviteToken = $state("");
   async function acceptInvitation() {
     if (pending) return;
@@ -28,7 +37,7 @@
   }
   let needsTenant = $derived(workspace && workspace.tenants.length > 0 && !workspace.tenantId);
   let activeTenant = $derived(workspace?.tenants.find((entry) => entry.id === workspace?.tenantId));
-  let project = $derived(workspace?.projects.find((entry) => entry.id === projectChoice));
+  let project = $derived(showProjects ? undefined : workspace?.projects.find((entry) => entry.id === projectChoice));
 
   async function refresh() {
     phase = "loading";
@@ -57,6 +66,16 @@
     }
   }
 
+  function setProject(id: string) {
+    projectChoice = id;
+    requestedProject = id;
+    const url = new URL(page.url);
+    if (id) url.searchParams.set("project", id);
+    else url.searchParams.delete("project");
+    url.hash = "";
+    replaceState(url, page.state);
+  }
+
   async function switchTenant(event: SubmitEvent) {
     event.preventDefault();
     if (pending || tenantChoice === workspace?.tenantId) return;
@@ -64,7 +83,7 @@
     pending = true;
     try {
       await selectTenant(tenantChoice);
-      projectChoice = "";
+      setProject("");
     } catch {
       message = "Der Mandantenwechsel ist fehlgeschlagen. Bitte prüfen Sie den aktiven Mandanten.";
     } finally {
@@ -95,6 +114,7 @@
 
   onMount(() => {
     const query = new URLSearchParams(window.location.search);
+    showProjects = query.get("ansicht") === "projekte";
     requestedProject = query.get("project") ?? "";
     const initial = window as Window & { infralinkInvite?: string };
     inviteToken = initial.infralinkInvite ?? "";
@@ -106,7 +126,12 @@
     } else if (query.get("error") === "login") {
       message = "Die Anmeldung konnte nicht abgeschlossen werden. Bitte melden Sie sich erneut an.";
     }
-    void refresh();
+    const anchor = window.location.hash.slice(1);
+    void refresh().then(async () => {
+      if (anchor !== "beteiligte" && anchor !== "projekteditor") return;
+      await tick();
+      document.getElementById(anchor)?.scrollIntoView();
+    });
   });
 </script>
 
@@ -115,97 +140,108 @@
   <meta name="referrer" content="no-referrer" />
 </svelte:head>
 
-<div class="workspace">
-  <header>
-    <div class="topbar">
-      <span class="wordmark">InfraLink</span>
-      <a class="billing-nav" href="/abo">Abonnemente</a>
-      {#if phase === "ready" && workspace}
-        <div class="account">
-          <span>{workspace.email}</span>
-          <button class="secondary" type="button" disabled={pending} onclick={signOut}>Abmelden</button>
+{#if phase === "ready" && workspace}
+  {#snippet tenantContext()}
+    {#if workspace && (workspace.tenants.length > 1 || needsTenant)}
+      <form method="post" aria-label="Mandant wechseln" onsubmit={switchTenant} class="infra-tenant-switch">
+        <label for="tenant">Mandant</label>
+        <div class="field-action">
+          <select id="tenant" name="tenantId" bind:value={tenantChoice} disabled={pending}>
+            {#if !workspace.tenantId}<option value="" disabled>Mandant auswählen</option>{/if}
+            {#each workspace.tenants as tenant (tenant.id)}<option value={tenant.id}>{tenant.name}</option>{/each}
+          </select>
+          <button class="secondary" type="submit" disabled={pending || !tenantChoice || tenantChoice === workspace.tenantId}>Wechseln</button>
         </div>
-      {/if}
-    </div>
-  </header>
-  <main>
-    <h1>{phase === "signed-out" ? "Bei InfraLink anmelden" : "Arbeitsbereich"}</h1>
-    {#if phase === "loading"}
-      <p role="status">Arbeitsbereich wird geladen …</p>
-    {:else if phase === "error"}
-      <p role="alert">Der Arbeitsbereich konnte nicht geladen werden.</p>
-      <button type="button" onclick={refresh}>Erneut laden</button>
-    {:else if phase === "signed-out"}
-      {#if inviteToken}
-        <button type="button" disabled={pending} onclick={acceptInvitation}>Anmelden und Einladung annehmen</button>
-      {:else}
-        <a class="primary-link" href="/api/auth/login" data-sveltekit-reload>Anmelden</a>
-      {/if}
-    {:else if workspace}
-      {#if inviteToken}
-        <button type="button" disabled={pending} onclick={acceptInvitation}>Einladung annehmen</button>
-      {/if}
-      <div class="workspace-grid">
-        <section class="workspace-panel" aria-labelledby="project-heading">
-          {#if workspace.tenants.length > 1 || needsTenant}
-            <form method="post" aria-label="Mandant wechseln" onsubmit={switchTenant}>
-              <label for="tenant">Mandant</label>
-              <div class="field-action">
-                <select id="tenant" name="tenantId" bind:value={tenantChoice} disabled={pending}>
-                  {#if !workspace.tenantId}<option value="" disabled>Mandant auswählen</option>{/if}
-                  {#each workspace.tenants as tenant (tenant.id)}<option value={tenant.id}>{tenant.name}</option>{/each}
-                </select>
-                <button class="secondary" type="submit" disabled={pending || !tenantChoice || tenantChoice === workspace.tenantId}>Wechseln</button>
-              </div>
-            </form>
-            {#if activeTenant && tenantChoice !== workspace.tenantId}
-              <p class="access-note">Aktiver Mandant: {activeTenant.name}</p>
-            {/if}
-          {:else if activeTenant}
-            <p>{activeTenant.name}</p>
-          {/if}
-          <h2 id="project-heading">{project?.name ?? "Projekte"}</h2>
-          {#if workspace.projects.length > 1 && (!requestedProject || project)}
-            <label for="project">Projekt auswählen</label>
-            <select id="project" name="project" bind:value={projectChoice} disabled={pending}>
-              {#each workspace.projects as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
-            </select>
-          {/if}
+        {#if activeTenant && tenantChoice !== workspace.tenantId}
+          <p class="access-note">Aktiver Mandant: {activeTenant.name}</p>
+        {/if}
+      </form>
+    {/if}
+  {/snippet}
+
+  <div class="workspace">
+    <WorkspaceShell
+      area="editor"
+      title={project?.name ?? "Projekte"}
+      {workspace}
+      projectId={project?.id}
+      onSignOut={signOut}
+      {pending}
+    >
+      <div class="infra-page-heading">
+        <div>
+          <h1><FolderOpen size={22} aria-hidden="true" />{project?.name ?? "Projekte"}</h1>
           {#if project}
-            <a href={"/planung?project=" + encodeURIComponent(project.id)}>Projektplanung öffnen</a>
-            <dl><dt>Meine Rolle</dt><dd>{roleNames[project.role]}</dd></dl>
-            {#if !project.canWrite}<p class="access-note">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
-          {:else}
-            {#if requestedProject && workspace.tenantId}
-              <p>Sie haben keinen Zugriff auf dieses Projekt.</p>
-              <a href="/workspace" data-sveltekit-reload>Meine Projekte öffnen</a>
-            {:else}
-            <p>{needsTenant ? "Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten." : "Für Ihr Konto ist kein Projekt freigegeben."}</p>
-            {/if}
+            <p><span>{roleNames[project.role]}</span></p>
           {/if}
-        </section>
-        {#if project?.role === "owner" && project.canWrite}
-          {#key workspace.tenantId + "/" + project.id}
-            <InvitationForm projectId={project.id} refreshAccess={refresh} />
-          {/key}
+        </div>
+        {#if inviteToken}
+          <button type="button" disabled={pending} onclick={acceptInvitation}>Einladung annehmen</button>
         {/if}
       </div>
+
+      {#if workspace.tenants.length > 1 || needsTenant}
+        <div class="infra-tenant-toolbar">{@render tenantContext()}</div>
+      {:else if compact.current && activeTenant}
+        <p class="infra-mobile-tenant">{activeTenant.name}</p>
+      {/if}
+      {#if project && workspace.projects.length > 1}
+        <div class="infra-tenant-toolbar">
+          <label for="project">Projekt auswählen</label>
+          <select id="project" name="project" value={projectChoice} onchange={(event) => setProject(event.currentTarget.value)} disabled={pending}>
+            {#each workspace.projects as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
+          </select>
+        </div>
+      {/if}
       {#if project}
+        <nav class="infra-project-tabs" aria-label="Projektbereiche">
+          <a href="#projekteditor" aria-current="page">Feldgeräte & BACnet</a>
+          <a href={"/planung?project=" + encodeURIComponent(project.id)} aria-label="Projektplanung öffnen">Projektplanung</a>
+          {#if project.role === "owner" && project.canWrite}<a href="#beteiligte">Beteiligte</a>{/if}
+          <a href={"/auftraege?project=" + encodeURIComponent(project.id)}>Excel & Aufträge</a>
+        </nav>
+        {#if !project.canWrite}<p class="infra-readonly">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
         {#key workspace.tenantId + "/" + project.id}
           <LiveEditor projectId={project.id} onAccessChange={refreshAccess} />
         {/key}
+        {#if project.role === "owner" && project.canWrite}
+          {#key workspace.tenantId + "/" + project.id}
+            <div id="beteiligte"><InvitationForm projectId={project.id} refreshAccess={refresh} /></div>
+          {/key}
+        {/if}
+      {:else if requestedProject && workspace.tenantId}
+        <section class="workspace-panel"><p>Sie haben keinen Zugriff auf dieses Projekt.</p><a href="/workspace" data-sveltekit-reload>Meine Projekte öffnen</a></section>
+      {:else if needsTenant}
+        <section class="workspace-panel"><p>Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten.</p></section>
+      {:else}
+        <ProjectsView projects={workspace.projects} />
       {/if}
-    {/if}
-    <p role="status">{message}</p>
-  </main>
-</div>
-
-<style>
-  .billing-nav {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    color: var(--muted);
-    text-underline-offset: 0.2em;
-  }
-</style>
+      <p role="status">{message}</p>
+    </WorkspaceShell>
+  </div>
+{:else}
+  <div class="workspace infra-access">
+    <header class="infra-public-header">
+      <a class="infra-brand" href="/"><span class="infra-mark"><Network size={18} aria-hidden="true" /></span><span class="infra-brand-name">InfraLink</span></a>
+      <a href="/abo">Abonnemente</a>
+    </header>
+    <main>
+      <section class="workspace-panel infra-access-panel">
+        <h1>{phase === "signed-out" ? "Bei InfraLink anmelden" : "Arbeitsbereich"}</h1>
+        {#if phase === "loading"}
+          <p role="status">Arbeitsbereich wird geladen …</p>
+        {:else if phase === "error"}
+          <p role="alert">Der Arbeitsbereich konnte nicht geladen werden.</p>
+          <button type="button" onclick={refresh}>Erneut laden</button>
+        {:else}
+          {#if inviteToken}
+            <button type="button" disabled={pending} onclick={acceptInvitation}>Anmelden und Einladung annehmen</button>
+          {:else}
+            <a class="primary-link" href="/api/auth/login" data-sveltekit-reload>Anmelden</a>
+          {/if}
+        {/if}
+        <p role="status">{message}</p>
+      </section>
+    </main>
+  </div>
+{/if}

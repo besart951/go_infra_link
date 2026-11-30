@@ -87,7 +87,7 @@ test("wählt bei mehreren Mandanten den Arbeitsbereich und meldet die Sitzung ab
     signedIn = false;
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/workspace");
+  await page.goto("/workspace?project=raum");
   await expect(
     page.getByText("Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten."),
   ).toBeVisible();
@@ -162,4 +162,42 @@ test("lässt nach Entzug des aktiven Mandanten den verbleibenden auswählen", as
   await page.goto("/workspace");
   await page.getByLabel("Mandant", { exact: true }).selectOption(atelier.id);
   await expect(page.getByRole("button", { name: "Wechseln" })).toBeEnabled();
+});
+
+test("öffnet die gefilterte Projektliste über die gemeinsame Navigation", async ({ page }) => {
+  await page.route("**/api/workspace", (route) => route.fulfill({ json: workspace }));
+  await page.goto("/workspace");
+  await expect(page.getByRole("heading", { name: room.name, level: 1 })).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: "Navigation", exact: true });
+  const toggle = page.getByRole("button", { name: "Navigation umschalten" });
+  if ((page.viewportSize()?.width ?? 0) < 900) {
+    await expect(navigation).toBeHidden();
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(navigation.getByRole("link", { name: "Alle Projekte" })).toBeVisible();
+    const drawer = page.getByRole("dialog", { name: "Arbeitsbereich" });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("Tab");
+    expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(navigation).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+  }
+  await expect(navigation.getByRole("link", { name: room.name })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await navigation.getByRole("link", { name: "Alle Projekte" }).click();
+  const list = page.getByRole("region", { name: "Projektliste" });
+  await expect(list.getByRole("row")).toHaveCount(3);
+  await list.getByRole("searchbox", { name: "Projekte suchen" }).fill("archiv");
+  await expect(list.getByRole("row")).toHaveCount(2);
+  await list.getByRole("link", { name: archive.name }).click();
+  await expect(page).toHaveURL(/\?project=archiv$/);
+  await expect(page.getByRole("heading", { name: archive.name, level: 1 })).toBeVisible();
+  await expect(page.getByText("Dieses Projekt ist für Sie schreibgeschützt.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
 });

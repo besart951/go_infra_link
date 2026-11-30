@@ -94,6 +94,9 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
         .getByRole("table", { name: "Feldgeräte" })
         .getByRole("textbox", { name: "Name", exact: true }),
     ).toHaveValue("Aussenfühler West");
+    if ((page.viewportSize()?.width ?? 0) < 900) {
+      await page.getByRole("button", { name: "Navigation umschalten" }).click();
+    }
     await page.getByRole("link", { name: "Abonnemente" }).click();
     await expect(page.getByText("2 von 2 Bearbeitungssitzen belegt.")).toBeVisible();
   } finally {

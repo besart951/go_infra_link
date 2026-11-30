@@ -27,11 +27,10 @@
   color: var(--background);
 }
 .planning-panel {
-  max-width: 960px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: clamp(16px, 3vw, 28px);
+  border-radius: 12px;
+  padding: clamp(14px, 2vw, 20px);
   margin-block: 12px;
 }
 .planning-panel h2 {

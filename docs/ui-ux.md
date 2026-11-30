@@ -1,10 +1,10 @@
 # InfraLink UI and UX
 
-These rules adapt the supplied Stille design reference to InfraLink. Build reusable Svelte primitives and semantic CSS tokens as the UI takes shape.
+The visual baseline is the previous InfraLink application in CLinks at commit `a3d83367`, particularly `app/web/infralink/DESIGN.md`, its staff shell and its project, structure and Excel workspaces. The standalone app carries that layout and navigation through the features available in its own API.
 
 ## Visual hierarchy
 
-- Use a neutral zinc palette. Define theme tokens for the page, recessed surfaces, content surfaces, fields, overlays, text, borders, focus and status. Use thin dividers, small shadows on raised layers and a scrim behind modal dialogs and sheets.
+- Use a neutral zinc palette with the original InfraLink action accent `oklch(0.43 0.16 8)` and its lighter text token in dark mode. Define theme tokens for the page, recessed surfaces, content surfaces, fields, overlays, text, borders, focus and status. Use thin dividers, small shadows on raised layers and a scrim behind modal dialogs and sheets.
 - Use Geist for text and Geist Mono with tabular numerals for equipment IDs, addresses and technical values. Use weights 400, 500 and 600, one page title and a consistent heading scale.
 - Use a 4 px spacing grid. Start with 36 px desktop controls and a left-aligned content width around 1200 px. Give wide engineering tables responsive space and keep overflow within the table region.
 - Use one visible primary action per view. Reserve status colours for meaning, pair them with labels, and keep the rest of the interface restrained. Use Lucide with consistent sizing and stroke weight.
@@ -18,7 +18,7 @@ These rules adapt the supplied Stille design reference to InfraLink. Build reusa
 
 ## Layout and motion
 
-- Support widths from 360 px. Around 900 px, move the sidebar to a drawer. Around 760 px, wrap toolbars, give search room and use full-width layouts for detailed mobile forms where needed.
+- Support widths from 360 px. Below 900 px, open the sidebar from a drawer. Keep the organisation and project context visible and open wide tables within their own horizontal scroll regions. Around 760 px, wrap toolbars, give search room and use full-width layouts for detailed mobile forms where needed.
 - Provide touch targets of at least 40 × 40 px and use at least 16 px text in mobile inputs. Preserve access to every action when changing the layout.
 - Use motion to show state and location changes. Start with 120 ms feedback, 200 ms menus and 320 ms dialogs. Honour reduced-motion preferences with immediate state changes.
 

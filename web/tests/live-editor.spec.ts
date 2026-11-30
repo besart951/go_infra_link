@@ -40,8 +40,9 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     if (!project) throw new Error("Startprojekt fehlt");
     const path = "/api/projects/" + project.id;
     const snapshot = await (await owner.request.get(path + "/snapshot")).json();
-    const device = (snapshot.rows as EditorRow[]).find((row) => row.kind === "device");
-    const bacnet = (snapshot.rows as EditorRow[]).find((row) => row.kind === "bacnet");
+    const rows = snapshot.rows as EditorRow[];
+    const bacnet = rows.find((row) => row.kind === "bacnet");
+    const device = rows.find((row) => row.kind === "device" && row.id === bacnet?.parentId);
     if (!device || !bacnet) throw new Error("Erwartete Beispieldaten fehlen");
     const cell = (page: Page, id: string, field: string) => page.locator(`#cell-${id}-${field}`);
 
@@ -69,6 +70,15 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await expect(myName).toBeFocused();
     await expect(cell(editor, device.id, "designation")).toHaveValue("Messstelle-27");
 
+    const search = owner.getByRole("searchbox", { name: "Feldgeräte und BACnet suchen" });
+    await search.fill("Messstelle-27");
+    await expect(cell(owner, added.id, "name")).toBeHidden();
+    await myName.fill("Prüfentwurf");
+    await myName.press("Tab");
+    await expect(cell(owner, bacnet.id, "fixedText")).toBeFocused();
+    await expect(otherName).toHaveValue("Prüfentwurf");
+
+    await search.fill("Prüfentwurf");
     await myName.fill("Mein lokaler Entwurf");
     await otherName.fill("Bestätigter Serverwert");
     await otherName.press("Enter");
@@ -80,6 +90,7 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await overwrite.press("Enter");
     await expect(myName).toBeFocused();
     await expect(otherName).toHaveValue("Mein lokaler Entwurf");
+    await search.clear();
 
     const number = cell(editor, bacnet.id, "softwareNumber");
     await number.fill("65536");

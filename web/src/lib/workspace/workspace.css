@@ -11,7 +11,7 @@
   border: 1px solid var(--border);
   background: var(--surface);
   border-radius: 12px;
-  padding: clamp(20px, 4vw, 32px);
+  padding: clamp(14px, 2vw, 20px);
   min-width: 0;
 }
 .workspace .workspace-panel h2 {
@@ -31,32 +31,32 @@
 .workspace input {
   min-width: 0;
   width: 100%;
-  border: 1px solid var(--muted);
+  border: 1px solid color-mix(in srgb, var(--muted) 50%, var(--border));
   border-radius: 6px;
   padding: 8px 12px;
-  background: var(--background);
+  background: var(--control);
   color: var(--foreground);
   font: inherit;
   font-size: 1rem;
-  min-height: 40px;
+  min-height: 36px;
 }
 .workspace [aria-invalid="true"] {
   border-width: 2px;
 }
 .workspace .secondary {
   color: var(--foreground);
-  background: var(--background);
-  border-color: var(--muted);
+  background: var(--control);
+  border-color: var(--border);
   margin: 0;
 }
 .workspace .primary-link {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 36px;
   border-radius: 6px;
   padding: 8px 16px;
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--primary);
+  color: #fff;
   text-decoration: none;
   font-weight: 500;
 }
@@ -110,6 +110,6 @@
 }
 @media (pointer: coarse) {
   .workspace :is(input, button, select, .primary-link) {
-    min-height: 48px;
+    min-height: 44px;
   }
 }

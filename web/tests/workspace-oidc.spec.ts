@@ -21,6 +21,9 @@ test("meldet zwei Konten über Dex an und öffnet die Einladung im richtigen Man
     await expect(page.getByText("Mein Demobüro", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Schulhaus Sonnenrain" })).toBeVisible();
     await expect(page.getByText("Projektverantwortung", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
     const project = owner.projects.find((item) => item.role === "owner");
     expect(project?.canWrite).toBe(true);
     expect(owner.tenantId).toBeTruthy();

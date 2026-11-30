@@ -1,24 +1,35 @@
 :root {
   font-family: "Geist Variable", system-ui, sans-serif;
   font-synthesis: none;
-  --background: #fff;
-  --surface: #fafafa;
+  --background: #f5f5f6;
+  --surface: #fff;
+  --sidebar: #fcfcfd;
+  --recessed: #efeff1;
+  --control: #fcfcfd;
+  --primary: oklch(0.43 0.16 8);
+  --primary-text: var(--primary);
+  --success: #166534;
   --foreground: #18181b;
   --muted: #52525b;
-  --border: #d4d4d8;
-  --focus: #3f3f46;
+  --border: #dfdfe3;
+  --focus: var(--primary-text);
   color: var(--foreground);
   background: var(--background);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
-    --surface: #18181b;
+    --background: #17171a;
+    --surface: #222225;
+    --sidebar: #1c1c20;
+    --recessed: #2c2c30;
+    --control: #202024;
+    --primary: oklch(0.47 0.16 8);
+    --primary-text: oklch(0.8 0.1 8);
+    --success: #86efac;
     --foreground: #fafafa;
     --muted: #a1a1aa;
     --border: #3f3f46;
-    --focus: #d4d4d8;
   }
 }
 
@@ -57,9 +68,10 @@ main {
   padding-block: clamp(32px, 6vw, 72px);
 }
 h1 {
-  font-size: clamp(28px, 4vw, 40px);
+  font-size: clamp(1.5rem, 2.4vw, 1.75rem);
   font-weight: 600;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
   margin: 0 0 24px;
 }
 .project-panel {
@@ -70,9 +82,10 @@ h1 {
   background: var(--surface);
 }
 h2 {
-  font-size: clamp(20px, 3vw, 24px);
-  font-weight: 500;
-  letter-spacing: -0.03em;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -103,11 +116,11 @@ button {
   font-size: 14px;
   border: 1px solid transparent;
   border-radius: 6px;
-  min-height: 40px;
-  padding-inline: 16px;
+  min-height: 36px;
+  padding-inline: 12px;
   margin-top: 16px;
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--primary);
+  color: #fff;
   cursor: pointer;
 }
 button:focus-visible {

@@ -77,7 +77,7 @@
         const cells = Array.from(region?.querySelectorAll<HTMLElement>("td input, td select") ?? []);
         const index = cells.indexOf(event.target);
         const candidates = event.shiftKey ? cells.slice(0, index).reverse() : cells.slice(index + 1);
-        const next = candidates.find((cell) => !cell.matches(':disabled, [readonly], [aria-disabled="true"]'));
+        const next = candidates.find((cell) => cell.getClientRects().length > 0 && !cell.matches(':disabled, [readonly], [aria-disabled="true"]'));
         if (next) { event.preventDefault(); next.focus(); }
       }
       void confirm();
