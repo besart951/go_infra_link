@@ -20,7 +20,7 @@
   }
 </script>
 <section class="planning-panel" aria-labelledby="devices-title">
-  <h2 id="devices-title">Gerätezuordnungen</h2>
+  <h2 id="devices-title" tabindex="-1">Gerätezuordnungen</h2>
   {#if devices.length}
     <ul class="planning-list">
       {#each devices as row (row.id)}
