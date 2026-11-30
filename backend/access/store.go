@@ -207,6 +207,11 @@ func projectScope(ctx context.Context, tx pgx.Tx, key []byte, project string, ch
 	if actor.Tenant == "" {
 		return actor, ErrDenied
 	}
+	// A role-policy change fences requests before their authorization query. The
+	// lock is shared by writers, readers and the bounded live-frame flush.
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,7301))", actor.Tenant); err != nil {
+		return actor, err
+	}
 	actor.Project = project
 	// A billing state change and an active writer serialize on the subscription.
 	subscriptionLock := "SELECT tenant_id FROM company_subscriptions WHERE tenant_id=$1 FOR SHARE"

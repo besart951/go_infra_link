@@ -20,6 +20,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/jobs"
+	"github.com/besart951/go_infra_link/backend/organization"
 	"github.com/besart951/go_infra_link/backend/planning"
 	"github.com/besart951/go_infra_link/backend/projects"
 	"github.com/jackc/pgx/v5"
@@ -105,6 +106,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	identity.Routes(mux)
+	organization.Store{Pool: pool}.Routes(mux, identity)
 	billingFixture := preview && os.Getenv("INFRALINK_BILLING_FIXTURE") == "1"
 	if billingFixture && (!strings.HasPrefix(os.Getenv("INFRALINK_PUBLIC_ORIGIN"), "http://127.0.0.1:") || !strings.HasPrefix(addr, "127.0.0.1:")) {
 		return errors.New("local billing fixtures require loopback web and API origins")

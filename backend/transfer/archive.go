@@ -35,10 +35,11 @@ type table struct {
 
 const own = "tenant_id=$1"
 const orderScope = "order_id IN (SELECT id FROM billing_orders WHERE tenant_id=$1)"
-const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1)`
+const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1 UNION SELECT actor_id FROM organization_audit WHERE tenant_id=$1)`
 
 var tables = []table{
 	{"tenants", "id=$1", []string{"migration_frozen"}}, {"identities", participants, []string{"email"}}, {"projects", own, nil}, {"memberships", own, nil}, {"project_members", own, nil}, {"phase_grants", own, nil},
+	{"org_teams", own, nil}, {"org_team_members", own, nil}, {"org_phases", own, nil}, {"org_roles", own, nil}, {"org_role_rights", own, nil}, {"project_role_scopes", own, nil}, {"project_role_assignments", own, nil}, {"organization_audit", own, nil},
 	{"project_streams", own, nil}, {"editor_rows", own, []string{"parent_kind"}}, {"editor_changes", own, nil}, {"customer_starts", own, nil},
 	{"billing_orders", own, []string{"buyer_hash"}}, {"company_subscriptions", own, nil}, {"edit_seats", own, nil}, {"billing_invoices", orderScope, nil}, {"billing_events", orderScope, nil},
 	{"fixture_subscriptions", orderScope, nil}, {"fixture_invoices", orderScope, nil}, {"fixture_commands", orderScope, nil},
@@ -73,7 +74,7 @@ func canonicalRecord(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func exportTx(ctx context.Context, tx pgx.Tx, tenant string) (Bundle, error) {
-	b := Bundle{Version: 1, Tenant: tenant, Tables: map[string][]json.RawMessage{}}
+	b := Bundle{Version: archiveVersion, Tenant: tenant, Tables: map[string][]json.RawMessage{}}
 	if _, err := tx.Exec(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
 		return b, err
 	}
@@ -142,14 +143,15 @@ func Freeze(ctx context.Context, pool *pgxpool.Pool, tenant string, frozen bool)
 	})
 }
 func (b Bundle) Validate(tenant string) error {
-	if b.Tenant != tenant || tenant == "" || b.Version != 1 || len(b.Tables) != len(tables) || len(b.Tables["tenants"]) != 1 {
+	expected := tablesForVersion(b.Version)
+	if b.Tenant != tenant || tenant == "" || b.Version < 1 || b.Version > archiveVersion || len(b.Tables) != len(expected) || len(b.Tables["tenants"]) != 1 {
 		return ErrScope
 	}
 	digest, err := checksum(b)
 	if err != nil || digest != b.Digest {
 		return ErrChanged
 	}
-	for _, t := range tables {
+	for _, t := range expected {
 		list, ok := b.Tables[t.name]
 		if !ok || list == nil {
 			return ErrScope
@@ -192,6 +194,11 @@ func columns(ctx context.Context, tx pgx.Tx, name string) ([]string, error) {
 // scope. A non-empty base is mandatory for replacing an existing frozen company.
 func Import(ctx context.Context, pool *pgxpool.Pool, tenant string, b Bundle, base string) error {
 	if err := b.Validate(tenant); err != nil {
+		return err
+	}
+	var err error
+	b, err = upgradeBundle(b)
+	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {

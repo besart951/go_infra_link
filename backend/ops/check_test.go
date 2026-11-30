@@ -7,6 +7,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/billing"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/testdb"
+	"github.com/jackc/pgx/v5"
 	"testing"
 )
 
@@ -34,7 +35,9 @@ func TestSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := pool.Begin(ctx)
+	// Other packages exercise billing in the same disposable database. Compare both
+	// observations against one consistent view of their committed transactions.
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		t.Fatal(err)
 	}
