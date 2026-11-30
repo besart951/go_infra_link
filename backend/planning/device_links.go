@@ -46,11 +46,11 @@ func (s Store) DeviceLink(ctx context.Context, token, project string, c Change) 
 		if err := editor.LockEquipment(ctx, tx, a.Tenant); err != nil {
 			return err
 		}
-		var revision int64
-		if err := tx.QueryRow(ctx, "SELECT revision FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND kind='device'", a.Tenant, project, c.ID).Scan(&revision); err != nil {
-			return notFound(err)
-		}
 		out, err = idempotent(ctx, tx, a, c.Operation, c, func() (Result, error) {
+			var revision int64
+			if err := tx.QueryRow(ctx, "SELECT revision FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND kind='device'", a.Tenant, project, c.ID).Scan(&revision); err != nil {
+				return Result{}, notFound(err)
+			}
 			if revision != c.Revision {
 				return Result{}, ErrConflict
 			}

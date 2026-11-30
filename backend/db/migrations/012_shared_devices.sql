@@ -8,14 +8,14 @@ CREATE TABLE device_project_overrides (
     FOREIGN KEY(tenant_id,project_id) REFERENCES projects ON DELETE CASCADE,
     FOREIGN KEY(tenant_id,device_id) REFERENCES editor_rows(tenant_id,id) ON DELETE CASCADE
 );
-CREATE TRIGGER migration_fence BEFORE INSERT OR UPDATE OR DELETE ON device_project_overrides
-FOR EACH ROW EXECUTE FUNCTION check_company_writable();
-
 -- Carry the pre-migration audience forward for equipment already assigned to
 -- an ancestor shared with another project. A new explicit link can admit it.
 INSERT INTO device_project_overrides(tenant_id,project_id,device_id,direct,inherit)
 SELECT d.tenant_id,f.project_id,d.device_id,false,false FROM device_assignments d
 JOIN project_facilities f ON (f.tenant_id,f.id)=(d.tenant_id,d.system_id) WHERE f.project_id<>d.project_id;
+
+CREATE TRIGGER migration_fence BEFORE INSERT OR UPDATE OR DELETE ON device_project_overrides
+FOR EACH ROW EXECUTE FUNCTION check_company_writable();
 
 CREATE VIEW project_devices AS
 WITH paths AS (

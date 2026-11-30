@@ -180,10 +180,12 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 			return out, access.ErrDenied
 		}
 	}
-	if err := editor.InvalidatePeers(ctx, tx, a.Tenant, a.Project, c.ID); err != nil {
+	var visibleBefore []string
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT project_id::text FROM project_devices WHERE tenant_id=$1 AND device_id=$2)`,
+		a.Tenant, c.ID).Scan(&visibleBefore); err != nil {
 		return out, err
 	}
-	old, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, storage, c.ID)
+	old, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.ID)
 	if err != nil {
 		return out, err
 	}
@@ -199,7 +201,12 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 	if len(old) > 0 {
 		before = old[0]
 	}
-	if err := editor.InvalidatePeers(ctx, tx, a.Tenant, a.Project, c.ID); err != nil {
+	// Invalidate every affected project once, including tabs in the caller's
+	// project when this change removes its only inherited path to the device.
+	if _, err := tx.Exec(ctx, `SELECT invalidate_editor_stream(s.tenant_id,s.project_id) FROM project_streams s
+        WHERE s.tenant_id=$1 AND (s.project_id::text=ANY($2::text[]) OR EXISTS(
+            SELECT 1 FROM project_devices d WHERE (d.tenant_id,d.project_id)=(s.tenant_id,s.project_id) AND d.device_id=$3))`,
+		a.Tenant, visibleBefore, c.ID); err != nil {
 		return out, err
 	}
 	return out, history(ctx, tx, a, c.ID, "assignment", c.Action, out.Revision, before, Assignment{c.ID, c.Parent, c.Type, c.Alarm, out.Revision})
