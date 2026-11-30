@@ -58,6 +58,7 @@ type Template struct {
 	Version int    `json:"version"`
 }
 type State struct {
+	DeviceLinks []DeviceLink `json:"deviceLinks"`
 	CanManage   bool         `json:"canManageCatalog"`
 	Nodes       []Node       `json:"nodes"`
 	Catalog     []Entry      `json:"catalog"`
@@ -123,7 +124,11 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 		if err != nil {
 			return err
 		}
-		out.Assignments, err = collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 ORDER BY device_id", a.Tenant, project)
+		out.Assignments, err = collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 ORDER BY device_id", a.Tenant, project)
+		if err != nil {
+			return err
+		}
+		out.DeviceLinks, err = deviceLinks(ctx, tx, a)
 		if err != nil {
 			return err
 		}

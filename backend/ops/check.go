@@ -25,7 +25,7 @@ func Check(ctx context.Context, q Query) (Signals, error) {
  (SELECT count(*) FROM project_jobs WHERE status='queued' AND created_at<now()-interval '5 minutes'),
  (SELECT count(*) FROM project_jobs WHERE status='failed' AND finished_at>now()-interval '1 hour'),
  (SELECT count(*) FROM project_jobs WHERE status='running' AND lease_until<now()),
- (SELECT count(*) FROM project_streams s LEFT JOIN (SELECT tenant_id,project_id,count(*) AS total,max(cursor) AS highest FROM editor_changes GROUP BY tenant_id,project_id) c USING(tenant_id,project_id)
+ (SELECT count(*) FROM project_streams s LEFT JOIN (SELECT tenant_id,project_id,count(*) AS total,max(cursor) AS highest FROM (SELECT tenant_id,project_id,cursor FROM editor_changes UNION ALL SELECT tenant_id,project_id,cursor FROM editor_invalidations) positions GROUP BY tenant_id,project_id) c USING(tenant_id,project_id)
   WHERE s.cursor<>coalesce(c.highest,0) OR s.cursor<>coalesce(c.total,0)),
  (SELECT count(*) FROM fixture_subscriptions f JOIN billing_orders o ON f.order_id=o.id LEFT JOIN company_subscriptions s ON s.order_id=o.id
   WHERE f.status<>o.status OR (o.tenant_id IS NOT NULL AND (s.order_id IS NULL OR s.seat_limit<>f.seats OR s.monthly_cents<>f.monthly_cents OR s.plan<>f.plan OR s.status<>f.status))

@@ -6,11 +6,12 @@ import (
 	"slices"
 )
 
-const archiveVersion = 3
+const archiveVersion = 4
 
 // Additive revisions let already exported bundles retain their original
 // verification digest until after validation and before transactional import.
 var introduced = map[string]int{
+	"device_project_overrides": 4, "editor_invalidations": 4,
 	"org_teams": 2, "org_team_members": 2, "org_phases": 2, "org_roles": 2, "org_role_rights": 2,
 	"project_role_scopes": 2, "project_role_assignments": 2, "organization_audit": 2,
 }
@@ -64,6 +65,13 @@ func upgradeBundle(b Bundle) (Bundle, error) {
 				next[table] = rows
 			}
 		}
+	}
+	if b.Version < 4 {
+		overrides, err := preserveDeviceAudience(b)
+		if err != nil {
+			return b, err
+		}
+		next["device_project_overrides"] = overrides
 	}
 	b.Tables = next
 	b.Version = archiveVersion

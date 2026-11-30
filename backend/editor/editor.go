@@ -62,7 +62,7 @@ func (s Store) Snapshot(ctx context.Context, token, project string) (Snapshot, e
 		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2", a.Tenant, project).Scan(&result.Cursor); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind DESC,id", a.Tenant, project)
+		rows, err := tx.Query(ctx, "SELECT "+rowColumns+" FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind DESC,id", a.Tenant, project)
 		if err != nil {
 			return err
 		}
@@ -125,6 +125,13 @@ func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 	if len(e.OperationID) < 16 || len(e.OperationID) > 128 || e.ExpectedRevision < 1 {
 		return saved, access.ErrInput
 	}
+	if err = LockEquipment(ctx, tx, a.Tenant); err != nil {
+		return saved, err
+	}
+	storage, err := StorageProject(ctx, tx, a.Tenant, project, e.RowID)
+	if err != nil {
+		return saved, err
+	}
 	var cursor int64
 	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
 		return saved, err
@@ -144,7 +151,7 @@ func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 		return saved, err
 	}
 	var row Row
-	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE", a.Tenant, project, e.RowID).Scan(&row.ID, &row.Kind, &row.ParentID, &row.Revision, &row.Values)
+	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE", a.Tenant, storage, e.RowID).Scan(&row.ID, &row.Kind, &row.ParentID, &row.Revision, &row.Values)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return saved, access.ErrDenied
 	}
@@ -160,7 +167,7 @@ func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 	before := row.Values[e.Field]
 	row.Values[e.Field] = e.Value
 	row.Revision++
-	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, row.ID, row.Values, row.Revision)
+	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, row.ID, row.Values, row.Revision)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return saved, Invalid{e.Field}

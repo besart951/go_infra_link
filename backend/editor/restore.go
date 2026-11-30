@@ -20,6 +20,9 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	if !a.CanWrite {
 		return out, access.ErrDenied
 	}
+	if err = LockEquipment(ctx, tx, a.Tenant); err != nil {
+		return out, err
+	}
 	var cursor int64
 	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
 		return out, err
@@ -32,8 +35,12 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	if err != nil {
 		return out, err
 	}
+	storage, err := StorageProject(ctx, tx, a.Tenant, project, desired.ID)
+	if err != nil {
+		return out, err
+	}
 	var current Row
-	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3 FOR UPDATE", a.Tenant, project, desired.ID).Scan(&current.ID, &current.Kind, &current.ParentID, &current.Revision, &current.Values)
+	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3 FOR UPDATE", a.Tenant, storage, desired.ID).Scan(&current.ID, &current.Kind, &current.ParentID, &current.Revision, &current.Values)
 	if err != nil {
 		return out, err
 	}
@@ -45,7 +52,7 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 		return out, err
 	}
 	desired.Revision = current.Revision + 1
-	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, project, desired.ID, desired.Values, desired.Revision)
+	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, desired.ID, desired.Values, desired.Revision)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		if desired.Kind == "bacnet" {

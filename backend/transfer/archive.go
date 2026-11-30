@@ -43,7 +43,7 @@ var tables = []table{
 	{"project_streams", own, nil}, {"editor_rows", own, []string{"parent_kind"}}, {"editor_changes", own, nil}, {"customer_starts", own, nil},
 	{"billing_orders", own, []string{"buyer_hash"}}, {"company_subscriptions", own, nil}, {"edit_seats", own, nil}, {"billing_invoices", orderScope, nil}, {"billing_events", orderScope, nil},
 	{"fixture_subscriptions", orderScope, nil}, {"fixture_invoices", orderScope, nil}, {"fixture_commands", orderScope, nil},
-	{"planning_catalog", own, nil}, {"facility_nodes", own, nil}, {"facility_links", own, nil}, {"device_assignments", own, nil}, {"planning_history", own, nil},
+	{"planning_catalog", own, nil}, {"facility_nodes", own, nil}, {"facility_links", own, nil}, {"device_assignments", own, nil}, {"device_project_overrides", own, nil}, {"editor_invalidations", own, nil}, {"planning_history", own, nil},
 	{"project_templates", own, nil}, {"template_versions", own, nil}, {"template_origins", own, nil}, {"planning_commands", own, nil}, {"project_jobs", own, []string{"session_hash"}},
 	{"job_notifications", "job_id IN (SELECT id FROM project_jobs WHERE tenant_id=$1)", nil}, {"copied_devices", own, nil},
 }

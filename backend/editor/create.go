@@ -43,6 +43,16 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	if len(input.OperationID) < 16 || len(input.OperationID) > 128 {
 		return result, access.ErrInput
 	}
+	if err = LockEquipment(ctx, tx, a.Tenant); err != nil {
+		return result, err
+	}
+	storage := project
+	if input.Kind == "bacnet" && input.ParentID != "" {
+		storage, err = StorageProject(ctx, tx, a.Tenant, project, input.ParentID)
+		if err != nil {
+			return result, err
+		}
+	}
 	var cursor int64
 	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
 		return result, err
@@ -52,6 +62,9 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	if err == nil {
 		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || !maps.Equal(result.Row.Values, input.Values) {
 			return result, ErrOperation
+		}
+		if _, err = StorageProject(ctx, tx, a.Tenant, project, result.Row.ID); err != nil {
+			return Change{}, err
 		}
 		return result, nil
 	}
@@ -81,7 +94,7 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 		return result, access.ErrInput
 	}
 	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
-	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, project, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
+	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, storage, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		if pe.Code == "23503" || pe.Code == "22P02" {
@@ -107,5 +120,12 @@ func record(ctx context.Context, tx pgx.Tx, a access.Actor, change Change, e Edi
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO editor_changes(tenant_id,project_id,cursor,actor_id,operation_id,row_id,field,before_value,after_value,expected_revision,row_after)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, a.Tenant, a.Project, change.Cursor, a.Person, e.OperationID, e.RowID, e.Field, before, e.Value, e.ExpectedRevision, change.Row)
-	return err
+	if err != nil {
+		return err
+	}
+	device := change.Row.ParentID
+	if device == "" {
+		device = change.Row.ID
+	}
+	return InvalidatePeers(ctx, tx, a.Tenant, a.Project, device)
 }

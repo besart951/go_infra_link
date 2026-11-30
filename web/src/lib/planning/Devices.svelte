@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DeviceProjects from "./DeviceProjects.svelte";
   import type {PlanningSession} from "./session.svelte";
   let {session}:{session:PlanningSession}=$props();
   let devices=$derived(session.rows.filter((row)=>row.kind==="device"));
@@ -30,6 +31,7 @@
               <div><dt>Feldgerätetyp</dt><dd>{names.get(assignment.typeId)??"Keiner"}</dd></div>
               <div><dt>Alarmdefinition</dt><dd>{names.get(assignment.alarmId)??"Keine"}</dd></div></dl>
           {:else}<p>Keine Zuordnungen</p>{/if}
+          <DeviceProjects {session} {row} />
         </div>
           {#if session.canWrite}<button type="button" class="secondary" aria-label={"Zuordnungen für "+row.values.designation+" bearbeiten"} onclick={()=>select(row.id)}>Zuordnen</button>{/if}
         </li>

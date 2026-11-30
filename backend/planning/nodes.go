@@ -4,6 +4,8 @@ import (
 	"context"
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/jackc/pgx/v5"
+	"maps"
+	"slices"
 )
 
 var parentKind = map[string]string{"building": "", "cabinet": "building", "controller": "cabinet", "system": "controller"}
@@ -96,6 +98,9 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 		if err != nil {
 			return result, err
 		}
+		if _, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, c.Project); err != nil {
+			return result, err
+		}
 		return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 	}
 	if old.ID != "" {
@@ -116,6 +121,12 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 			return result, err
 		}
 		result = Result{old.ID, old.Revision + 1}
+		if old.ID != "" && old.Parent != c.Parent {
+			if _, err := tx.Exec(ctx, `SELECT invalidate_editor_stream(s.tenant_id,s.project_id) FROM project_streams s WHERE tenant_id=$1 AND
+   (project_id=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM project_facilities f WHERE (f.tenant_id,f.project_id)=(s.tenant_id,s.project_id) AND f.id=$3))`, a.Tenant, slices.Collect(maps.Keys(prior)), result.ID); err != nil {
+				return result, err
+			}
+		}
 		return result, nodeHistory(ctx, tx, a, result, c.Action, prior)
 	}
 	kind := c.Kind
@@ -174,6 +185,16 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 		}
 		if broken {
 			return result, InUse{1}
+		}
+	}
+	if c.Action == "node.link" || c.Action == "node.unlink" {
+		if _, err := tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, c.Project); err != nil {
+			return result, err
+		}
+	} else if old.ID != "" && old.Parent != c.Parent && c.Action != "node.delete" {
+		if _, err := tx.Exec(ctx, `SELECT invalidate_editor_stream(s.tenant_id,s.project_id) FROM project_streams s WHERE tenant_id=$1 AND
+   (project_id=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM project_facilities f WHERE (f.tenant_id,f.project_id)=(s.tenant_id,s.project_id) AND f.id=$3))`, a.Tenant, slices.Collect(maps.Keys(prior)), result.ID); err != nil {
+			return result, err
 		}
 	}
 	return result, nodeHistory(ctx, tx, a, result, c.Action, prior)

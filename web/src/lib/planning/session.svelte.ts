@@ -61,6 +61,13 @@ export type Assignment = {
 };
 export type Template = { id: string; name: string; version: number };
 export type Planning = {
+  deviceLinks?: {
+    deviceId: string;
+    projectId: string;
+    name: string;
+    direct: boolean;
+    inherited: boolean;
+  }[];
   nodes: Facility[];
   catalog: Entry[];
   assignments: Assignment[];
