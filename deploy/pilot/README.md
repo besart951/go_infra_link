@@ -4,7 +4,7 @@ This Compose project hosts the built SvelteKit app, Go API, worker, PostgreSQL a
 
 ## Install
 
-On an amd64 build machine with Docker, Go, Vite+ and the frozen workspace dependencies, run `bash deploy/pilot/build-image.sh`. Load the resulting `infralink-pilot:<git-commit>` image on the VM using `docker save` and `docker load`. Copy `compose.yaml`, `init-db.sh` and `init-secrets.sh` into a dedicated root-owned deployment directory. Set `PILOT_IMAGE=infralink-pilot:<git-commit>` in its `.env`. From that directory run as root:
+On an amd64 build machine with Docker, Go, Vite+ and the frozen workspace dependencies, run `bash deploy/pilot/build-image.sh`. Load the resulting `infralink-pilot:<git-commit>` image on the VM using `docker save` and `docker load`. Copy `compose.yaml`, `init-db.sh` and `init-secrets.sh` into a dedicated root-owned deployment directory. Set `PILOT_IMAGE=infralink-pilot:<git-commit>` in its `.env`. Before first startup, check the available memory and disk, use `ss -lntH` to confirm port 19870 is free, and record the running containers, their start times and health. Confirm that the project name, volumes and directory belong exclusively to this pilot. From its directory run as root:
 
 ```sh
 bash init-secrets.sh "$(sed -n 's/^PILOT_IMAGE=//p' .env)"
@@ -15,10 +15,10 @@ curl --fail --silent --output /dev/null http://127.0.0.1:19870/health/ready
 Use an SSH local forward from the workstation, replacing `VM` with its SSH alias:
 
 ```sh
-ssh -N -L 127.0.0.1:19870:127.0.0.1:19870 VM
+ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:19870:127.0.0.1:19870 VM
 ```
 
-Open `http://127.0.0.1:19870` using this exact address for the OIDC redirect. The two accounts are `pilot@example.test` and `planung@example.test`. Their separately generated passwords are in `private/pilot.password` and `private/planung.password` on the VM. Invite the second account to the first project using an editing role to test live collaboration.
+Open `http://127.0.0.1:19870` using this exact address for the OIDC redirect. The two accounts are `pilot@example.test` and `planung@example.test`. Their separately generated passwords are in `private/pilot.password` and `private/planung.password` on the VM. Invite the second account to the first project using an editing role. Open that invitation in a second browser profile to test simultaneous editing. Use separate browser profiles for any other development stack on loopback. After startup, compare the pre-existing containers, their start times and health with the preflight record.
 
 ## Operate
 
