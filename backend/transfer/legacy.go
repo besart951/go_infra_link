@@ -30,7 +30,7 @@ type LegacyExport struct {
 }
 
 func NormalizeLegacy(input LegacyExport, expected LegacyScope, target string) (Bundle, error) {
-	b := Bundle{Version: 1, Tenant: target, Tables: map[string][]json.RawMessage{}}
+	b := Bundle{Version: archiveVersion, Tenant: target, Tables: map[string][]json.RawMessage{}}
 	if input.Target != target || target == "" || input.Scope != expected || expected.Application == "" || input.Scope.Company == "" || input.Scope.ApplicationTenant == "" {
 		return b, ErrScope
 	}
