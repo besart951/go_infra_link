@@ -3,6 +3,16 @@ import type { Planning, Template } from "$lib/planning/session.svelte";
 import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
 
 export type { EditorRow, Field, Kind } from "./model";
+
+export type EditorLink = { deviceId: string; pointId: string; field: string };
+
+export function editorLink(params: URLSearchParams): EditorLink | null {
+  const deviceId = params.get("geraet") ?? "";
+  const pointId = params.get("objekt") ?? "";
+  const isID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  if (!isID.test(deviceId) || (pointId && !isID.test(pointId))) return null;
+  return { deviceId, pointId, field: params.get("feld") ?? "" };
+}
 export { columns, objectTypes, validation } from "./model";
 
 type Snapshot = {
@@ -95,6 +105,17 @@ export class ProjectSession {
       })),
   ]);
   focusedRow = $state("");
+  linked = $state.raw<EditorLink | null>(null);
+  linkedRow = $derived.by(() => {
+    const link = this.linked;
+    if (!link || !this.rows.some((row) => row.id === link.deviceId && row.kind === "device"))
+      return;
+    return this.rows.find((row) =>
+      link.pointId
+        ? row.id === link.pointId && row.kind === "bacnet" && row.parentId === link.deviceId
+        : row.id === link.deviceId && row.kind === "device",
+    );
+  });
   presence = $state(0);
   status = $state<"loading" | "connecting" | "live" | "offline" | "denied">("loading");
   private cursor: number | null = null;
@@ -110,9 +131,11 @@ export class ProjectSession {
     initialSystem: string,
     initialQuery: string,
     private readonly onAccessChange: () => Promise<void>,
+    link: EditorLink | null = null,
   ) {
     this.view = { system: initialSystem, page: 0, query: initialQuery };
     this.path = "/api/projects/" + encodeURIComponent(projectId);
+    this.linked = link;
   }
 
   close() {
@@ -149,6 +172,7 @@ export class ProjectSession {
         const draftIDs = [
           ...new Set([
             ...Object.keys(this.drafts),
+            ...(this.linked ? [this.linked.deviceId, this.linked.pointId].filter(Boolean) : []),
             ...(this.focusedRow && !this.focusedRow.startsWith("draft-") ? [this.focusedRow] : []),
             ...this.creates
               .map((item) => item.parentId)
@@ -317,6 +341,7 @@ export class ProjectSession {
 
   selectView(system: string, query: string, page = 0) {
     if (system === this.view.system && query === this.view.query && page === this.view.page) return;
+    this.linked = null;
     this.view = { system, query, page };
     clearTimeout(this.liveRefresh);
     void this.connect(true);
@@ -565,6 +590,16 @@ export class ProjectSession {
     );
     if (!response.ok) throw new Error("template_unavailable");
     return this.addTemplateDraft((await response.json()) as TemplateBody, designation);
+  }
+
+  async readProfileTemplate(profile: string, template: string, version: string) {
+    const path = [profile, "templates", template, version].map(encodeURIComponent).join("/");
+    const response = await fetch(this.path + "/profiles/" + path, {
+      cache: "no-store",
+      signal: this.life.signal,
+    });
+    if (!response.ok) throw new Error("template_unavailable");
+    return response.json() as Promise<TemplateBody & { name: string; revision: number }>;
   }
 
   addTemplateDraft(body: TemplateBody, designation: string) {

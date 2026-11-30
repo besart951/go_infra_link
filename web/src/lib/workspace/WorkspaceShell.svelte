@@ -7,6 +7,7 @@
   import Bell from "@lucide/svelte/icons/bell";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import ClipboardList from "@lucide/svelte/icons/clipboard-list";
+  import ClipboardCheck from "@lucide/svelte/icons/clipboard-check";
   import FileSpreadsheet from "@lucide/svelte/icons/file-spreadsheet";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Layers3 from "@lucide/svelte/icons/layers-3";
@@ -21,7 +22,7 @@
   import { logout, WorkspaceError, type Workspace } from "./api";
   import "./shell.css";
 
-  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access";
+  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles";
   let {
     area, title, workspace, projectId = "", projectName, section = "structure", onSignOut, pending = false, children,
   }: {
@@ -47,6 +48,7 @@
   let planningHref = $derived("/planung" + projectParam);
   let organizationHref = $derived("/organisation?" + (projectId ? "project=" + encodeURIComponent(projectId) + "&" : "") + "bereich=");
   let jobsHref = $derived("/auftraege" + projectParam);
+  let profilesHref = $derived("/ga-pruefung" + projectParam);
   let accountBadge = $derived(workspace?.email.split("@")[0]?.split(/[._-]/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "");
   let mayInvite = $derived(workspace?.projects.some((entry) => entry.id === projectId && entry.role === "owner" && entry.canWrite));
 
@@ -127,6 +129,7 @@
           <p class="infra-caption">Anlagen</p>
           <ul>
             <li><a href={planningHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "structure" ? "page" : undefined}><Layers3 size={16} aria-hidden="true" /><span class="infra-nav-label">Anlagenstruktur</span></a></li>
+            <li><a href={profilesHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "profiles" ? "page" : undefined}><ClipboardCheck size={16} aria-hidden="true" /><span class="infra-nav-label">GA-Planungsprüfung</span></a></li>
             <li><a href={planningHref + "&bereich=catalog"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "catalog" ? "page" : undefined}><BookOpen size={16} aria-hidden="true" /><span class="infra-nav-label">Katalog & Alarme</span></a></li>
             <li><a href={planningHref + "&bereich=templates"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "templates" ? "page" : undefined}><Copy size={16} aria-hidden="true" /><span class="infra-nav-label">Vorlagen</span></a></li>
             <li><a href={organizationHref + "projekt"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "access" ? "page" : undefined}><KeyRound size={16} aria-hidden="true" /><span class="infra-nav-label">Projektzugriff</span></a></li>

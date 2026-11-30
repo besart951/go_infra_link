@@ -12,6 +12,7 @@
   import WorkspaceShell from "$lib/workspace/WorkspaceShell.svelte";
   import ProjectsView from "$lib/workspace/ProjectsView.svelte";
   import LiveEditor from "$lib/editor/LiveEditor.svelte";
+  import { editorLink } from "$lib/editor/session.svelte";
   import InvitationForm from "$lib/workspace/InvitationForm.svelte";
 
   let workspace = $state.raw<Workspace | null>(null);
@@ -70,6 +71,7 @@
     const value = page.url.searchParams.get("system") ?? "";
     return value === "unassigned" || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : "";
   });
+  let link = $derived(editorLink(page.url.searchParams));
   let initialSearch = $derived((page.url.searchParams.get("suche") ?? "").slice(0, 250).replace(/\p{Cc}/gu, " "));
 
   function setSystem(id: string) {
@@ -90,6 +92,7 @@
     if (changed) {
       url.searchParams.delete("system");
       url.searchParams.delete("suche");
+      for (const key of ["geraet", "objekt", "feld"]) url.searchParams.delete(key);
     }
     url.hash = "";
     replaceState(url, page.state);
@@ -221,7 +224,7 @@
         </nav>
         {#if !project.canWrite}<p class="infra-readonly">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
         {#key workspace.tenantId + "/" + project.id}
-          <LiveEditor projectId={project.id} {system} {initialSearch} onSystemChange={setSystem} onAccessChange={refreshAccess} />
+          <LiveEditor projectId={project.id} {system} {initialSearch} {link} onSystemChange={setSystem} onAccessChange={refreshAccess} />
         {/key}
         {#if project.role === "owner" && project.canWrite}
           {#key workspace.tenantId + "/" + project.id}
@@ -264,6 +267,3 @@
     </main>
   </div>
 {/if}
-
-
-
