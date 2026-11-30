@@ -2,11 +2,14 @@ package planning
 
 import (
 	"context"
+	"errors"
+	"math"
+	"strings"
+
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/jackc/pgx/v5"
-	"math"
-	"strings"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func manager(ctx context.Context, tx pgx.Tx, a access.Actor) (bool, error) {
@@ -39,7 +42,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	var old Entry
 	if c.Action != "catalog.create" {
-		err = tx.QueryRow(ctx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2", a.Tenant, c.ID).Scan(&old.ID, &old.Kind, &old.Name, &old.Parent, &old.Notification, &old.Revision, &old.Code, &old.NumberMin, &old.NumberMax)
+		err = tx.QueryRow(ctx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 FOR UPDATE", a.Tenant, c.ID).Scan(&old.ID, &old.Kind, &old.Name, &old.Parent, &old.Notification, &old.Revision, &old.Code, &old.NumberMin, &old.NumberMax, &old.Metadata)
 		if err != nil {
 			return out, notFound(err)
 		}
@@ -50,7 +53,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	if c.Action == "catalog.delete" {
 		var count int
-		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2)+(SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND (body->'assignment'->>'typeId'=$2::uuid::text OR body->'assignment'->>'alarmId'=$2::uuid::text))", a.Tenant, c.ID).Scan(&count)
+		err = tx.QueryRow(ctx, catalogUsage, a.Tenant, c.ID).Scan(&count)
 		if err != nil {
 			return out, err
 		}
@@ -68,6 +71,32 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	if c.Kind != "system_type" && (c.Code != "" || c.NumberMin != 0 || c.NumberMax != 0) {
 		return out, invalidStructure("code")
+	}
+	metadata := old.Metadata
+	if c.Metadata != nil {
+		metadata = *c.Metadata
+		if err := catalogMetadata(ctx, tx, a.Tenant, c.Kind, metadata); err != nil {
+			return out, err
+		}
+		if c.Kind == "alarm_definition" && c.Parent != "" {
+			return out, invalidStructure("fields")
+		}
+	} else if old.ID == "" {
+		switch c.Kind {
+		case "unit":
+			return out, invalidStructure("symbol")
+		case "state_text":
+			return out, invalidStructure("referenceNumber")
+		}
+	}
+	if changesStoredMeaning(old, c.Parent, metadata) {
+		var count int
+		if err := tx.QueryRow(ctx, catalogUsage, a.Tenant, c.ID).Scan(&count); err != nil {
+			return out, err
+		}
+		if count > 0 {
+			return out, InUse{count}
+		}
 	}
 	switch c.Kind {
 	case "system_type":
@@ -115,7 +144,21 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		if c.Notification != "" {
 			return out, access.ErrInput
 		}
-	case "system_part", "alarm_field", "notification_class", "state_text":
+		if old.ID != "" && c.Parent != "" && c.Parent != old.Parent {
+			var incompatible int
+			err = tx.QueryRow(ctx, `SELECT count(*) FROM device_assignments a JOIN editor_rows r
+                ON (r.tenant_id,r.project_id,r.id)=(a.tenant_id,a.project_id,a.device_id)
+                WHERE a.tenant_id=$1 AND a.system_id IS NOT NULL AND r.kind='device'
+                    AND r.fields->>'apparatId'=$2 AND coalesce(r.fields->>'number','')<>''
+                    AND coalesce(r.fields->>'systemPartId','')<>$3`, a.Tenant, old.ID, c.Parent).Scan(&incompatible)
+			if err != nil {
+				return out, err
+			}
+			if incompatible > 0 {
+				return out, InUse{Count: incompatible}
+			}
+		}
+	case "system_part", "alarm_field", "notification_class", "state_text", "unit", "alarm_type":
 		if c.Parent != "" || c.Notification != "" {
 			return out, access.ErrInput
 		}
@@ -123,14 +166,23 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		return out, access.ErrInput
 	}
 	if old.ID == "" {
-		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id,code,number_min,number_max) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7,$8) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax).Scan(&out.ID, &out.Revision)
+		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id,code,number_min,number_max,metadata) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7,$8,$9) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax, metadata).Scan(&out.ID, &out.Revision)
 	} else {
-		err = tx.QueryRow(ctx, "UPDATE planning_catalog SET name=$3,parent_id=NULLIF($4,'')::uuid,notification_id=NULLIF($5,'')::uuid,code=$6,number_min=$7,number_max=$8,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, c.ID, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax).Scan(&out.ID, &out.Revision)
+		err = tx.QueryRow(ctx, "UPDATE planning_catalog SET name=$3,parent_id=NULLIF($4,'')::uuid,notification_id=NULLIF($5,'')::uuid,code=$6,number_min=$7,number_max=$8,metadata=$9,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, c.ID, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax, metadata).Scan(&out.ID, &out.Revision)
 	}
 	if err != nil {
+		var duplicate *pgconn.PgError
+		if errors.As(err, &duplicate) && duplicate.Code == "23505" {
+			switch duplicate.ConstraintName {
+			case "catalog_state_text_reference":
+				return out, invalidStructure("referenceNumber")
+			case "catalog_notification_number":
+				return out, invalidStructure("number")
+			}
+		}
 		return out, err
 	}
-	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision, c.Code, c.NumberMin, c.NumberMax}
+	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision, c.Code, c.NumberMin, c.NumberMax, metadata}
 	var before any
 	if old.ID != "" {
 		before = old
@@ -196,6 +248,11 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
  ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, storage, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
 	if err != nil {
 		return out, err
+	}
+	if c.Parent != "" && (len(old) == 0 || old[0].System != c.Parent) {
+		if err := editor.ValidateApparatNumber(ctx, tx, a.Tenant, c.ID); err != nil {
+			return out, err
+		}
 	}
 	var before any
 	if len(old) > 0 {

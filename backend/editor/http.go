@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,11 +18,13 @@ import (
 func failure(w http.ResponseWriter, err error) {
 	var conflict Conflict
 	var invalid Invalid
+	var batch BatchError
+	_ = errors.As(err, &batch)
 	switch {
 	case errors.As(err, &conflict):
-		auth.JSON(w, 409, map[string]any{"code": "conflict", "row": conflict.Current})
+		auth.JSON(w, 409, map[string]any{"code": "conflict", "row": conflict.Current, "rowId": batch.ID})
 	case errors.As(err, &invalid):
-		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field})
+		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field, "rowId": batch.ID})
 	case errors.Is(err, ErrOperation):
 		auth.JSON(w, 409, map[string]string{"code": "operation_reused"})
 	default:
@@ -29,6 +32,7 @@ func failure(w http.ResponseWriter, err error) {
 	}
 }
 func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
+	s.readEditorRoutes(mux, identity)
 	mux.HandleFunc("GET /api/projects/{id}/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.Snapshot(r.Context(), identity.Session(r), r.PathValue("id"))
 		if err != nil {
@@ -63,6 +67,29 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 		}
 		auth.JSON(w, 200, result)
 	}))
+	mux.HandleFunc("POST /api/projects/{id}/edits/batch", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
+		decoder.DisallowUnknownFields()
+		var batch Batch
+		if decoder.Decode(&batch) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			failure(w, access.ErrInput)
+			return
+		}
+		result, err := s.SaveBatch(r.Context(), identity.Session(r), r.PathValue("id"), batch)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		auth.JSON(w, 200, result)
+	}))
+	mux.HandleFunc("GET /api/projects/{id}/editor-templates/{template}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.templateBody(r.Context(), identity.Session(r), r.PathValue("id"), r.PathValue("template"), r.URL.Query().Get("version"))
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		auth.JSON(w, 200, result)
+	})
 	mux.HandleFunc("GET /api/projects/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		s.events(w, r, identity.Session(r), r.PathValue("id"))
 	})

@@ -51,6 +51,14 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	if err != nil {
 		return out, err
 	}
+	for k, v := range desired.Values {
+		if k == "number" && v == current.Values[k] {
+			continue
+		}
+		if err = validateField(ctx, tx, a, desired, k, v); err != nil {
+			return out, err
+		}
+	}
 	desired.Revision = current.Revision + 1
 	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, desired.ID, desired.Values, desired.Revision)
 	var pe *pgconn.PgError
@@ -62,6 +70,14 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	}
 	if err != nil {
 		return out, err
+	}
+	if desired.Kind == "device" &&
+		(desired.Values["number"] != current.Values["number"] ||
+			desired.Values["systemPartId"] != current.Values["systemPartId"] ||
+			desired.Values["apparatId"] != current.Values["apparatId"]) {
+		if err := ValidateApparatNumber(ctx, tx, a.Tenant, desired.ID); err != nil {
+			return out, err
+		}
 	}
 	out = Change{desired, cursor + 1}
 	err = record(ctx, tx, a, out, Edit{RowID: desired.ID, Field: "@restore", Value: strconv.FormatInt(entry, 10), ExpectedRevision: expected, OperationID: operation}, string(before))

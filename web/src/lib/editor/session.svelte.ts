@@ -1,61 +1,100 @@
-export type Kind = "device" | "bacnet";
-export type Field = "designation" | "name" | "fixedText" | "softwareType" | "softwareNumber";
-export type EditorRow = {
-  id: string;
+import { editorDraftGeneration, readEditorDraft, writeEditorDraft } from "./draft-storage";
+import type { Planning, Template } from "$lib/planning/session.svelte";
+import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
+
+export type { EditorRow, Field, Kind } from "./model";
+export { columns, objectTypes, validation } from "./model";
+
+type Snapshot = {
+  cursor: number;
+  rows: EditorRow[];
+  canWrite: boolean;
+  total: number;
+  references?: EditorRow[];
+  draftScope?: string;
+};
+type View = { system: string; query: string; page: number };
+type RowPage = { page: number; total: number; ids: string[] };
+const pageSize = 100;
+const retainLimit = 40;
+type Change = { cursor: number; row: EditorRow };
+type LocalDraft = {
+  base: { revision: number; values: Values | null };
+  values: Values;
+  delete: boolean;
+};
+type NewDraft = {
+  draftId: string;
   kind: Kind;
   parentId: string;
-  revision: number;
-  values: Partial<Record<Field, string>>;
+  values: Values;
+  systemId?: string;
 };
-export type Edit = {
-  rowId: string;
-  field: Field;
-  value: string;
-  expectedRevision: number;
+type Batch = {
   operationId: string;
+  rows: { id: string; expectedRevision: number; values: Values; delete: boolean }[];
+  creates: NewDraft[];
 };
-type Snapshot = { cursor: number; rows: EditorRow[]; canWrite: boolean };
-type Change = { cursor: number; row: EditorRow };
-export const columns: Record<Kind, { field: Field; label: string }[]> = {
-  device: [
-    { field: "designation", label: "Kennzeichen" },
-    { field: "name", label: "Name" },
-  ],
-  bacnet: [
-    { field: "fixedText", label: "Fixtext" },
-    { field: "softwareType", label: "Objekttyp" },
-    { field: "softwareNumber", label: "Objektnummer" },
-  ],
+type StoredEditorDraft = {
+  rows: Batch["rows"];
+  creates: Batch["creates"];
+  attempt: Batch | null;
 };
-export const objectTypes = [
-  "AI",
-  "AO",
-  "AV",
-  "BI",
-  "BO",
-  "BV",
-  "MI",
-  "MO",
-  "MV",
-  "CA",
-  "EE",
-  "LP",
-  "NC",
-  "SC",
-  "TL",
-];
 
-export function validation(field: Field, value: string) {
-  if (field === "softwareNumber" && (!/^(?:0|[1-9]\d*)$/.test(value) || Number(value) > 65535))
-    return "Geben Sie eine ganze Zahl von 0 bis 65535 ein.";
-  const limit = field === "fixedText" ? 250 : 160;
-  if (!value || value !== value.trim() || [...value].length > limit || /\p{Cc}/u.test(value))
-    return `Geben Sie 1 bis ${limit} Zeichen ohne Steuerzeichen oder äussere Leerzeichen ein.`;
-  return "";
-}
+type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
+
 export class ProjectSession {
   rows = $state.raw<EditorRow[]>([]);
+  page = $state.raw<RowPage>({ page: 0, total: 0, ids: [] });
+  childPages = $state.raw<Record<string, RowPage>>({});
+  references = $state.raw<Record<string, EditorRow[]>>({});
+  expanded = $state.raw<string[]>([]);
+  childErrors = $state.raw<Record<string, string>>({});
+  detailsReady = $state(false);
+  private includeDetails = false;
+  private view: View;
+  private liveRefresh?: ReturnType<typeof setTimeout>;
+  private childRequests = new Map<string, AbortController>();
+  private deletedRevisions: Record<string, number> = {};
   canWrite = $state(false);
+  planning = $state.raw<Pick<Planning, "nodes" | "catalog" | "assignments" | "templates">>({
+    nodes: [],
+    catalog: [],
+    assignments: [],
+    templates: [],
+  });
+  private drafts = $state.raw<Record<string, LocalDraft>>({});
+  private creates = $state.raw<NewDraft[]>([]);
+  private attempt = $state.raw<Batch | null>(null);
+  private serverConflict = $state("");
+  conflictId = $derived(
+    this.serverConflict || this.rows.find((row) => this.conflicts(row))?.id || "",
+  );
+  unavailable = $derived(
+    Object.keys(this.drafts).filter((id) => !this.rows.some((row) => row.id === id)).length +
+      this.creates.filter((item) => !this.canPlace(item)).length,
+  );
+  private storageScope = "";
+  private storageGeneration = editorDraftGeneration();
+  private storageReady = $state(false);
+  error = $state<{ rowId: string; field: string; message: string } | null>(null);
+  pending = $state(false);
+  message = $state("");
+  count = $derived(Object.keys(this.drafts).length + this.creates.length);
+  locked = $derived(this.pending || !!this.attempt);
+  displayed = $derived([
+    ...this.rows,
+    ...this.creates
+      .filter((item) => this.canPlace(item))
+      .map((item): EditorRow => ({
+        id: item.draftId,
+        kind: item.kind,
+        parentId: item.parentId,
+        revision: 0,
+        values: item.values,
+      })),
+  ]);
+  focusedRow = $state("");
   presence = $state(0);
   status = $state<"loading" | "connecting" | "live" | "offline" | "denied">("loading");
   private cursor: number | null = null;
@@ -68,26 +107,32 @@ export class ProjectSession {
 
   constructor(
     projectId: string,
+    initialSystem: string,
+    initialQuery: string,
     private readonly onAccessChange: () => Promise<void>,
   ) {
+    this.view = { system: initialSystem, page: 0, query: initialQuery };
     this.path = "/api/projects/" + encodeURIComponent(projectId);
   }
 
   close() {
+    this.persist();
     this.life.abort();
     this.generation++;
     this.stream?.close();
     clearTimeout(this.retry);
+    clearTimeout(this.liveRefresh);
+    for (const controller of this.childRequests.values()) controller.abort();
   }
 
-  async connect(snapshot = this.cursor === null) {
+  async connect(snapshot = this.cursor === null): Promise<void> {
     if (this.life.signal.aborted) return;
     const generation = ++this.generation;
     this.stream?.close();
     clearTimeout(this.retry);
     try {
       if (snapshot) {
-        const response = await fetch(this.path + "/snapshot", {
+        const response = await fetch(this.path + "/editor/devices?" + this.viewQuery(), {
           cache: "no-store",
           signal: this.life.signal,
         });
@@ -96,9 +141,60 @@ export class ProjectSession {
         if (!response.ok) throw new Error("snapshot_unavailable");
         const data: Snapshot = await response.json();
         if (generation !== this.generation) return;
-        this.rows = data.rows;
+        this.restoreLocalDraft(data.draftScope);
+        if (data.total > 0 && !data.rows.length && this.view.page > 0) {
+          this.view = { ...this.view, page: Math.floor((data.total - 1) / pageSize) };
+          return this.connect(true);
+        }
+        const draftIDs = [
+          ...new Set([
+            ...Object.keys(this.drafts),
+            ...(this.focusedRow && !this.focusedRow.startsWith("draft-") ? [this.focusedRow] : []),
+            ...this.creates
+              .map((item) => item.parentId)
+              .filter((id) => id && !id.startsWith("draft-")),
+          ]),
+        ];
+        const retained = await this.retain(draftIDs);
+        if (generation !== this.generation) return;
+        const latestIDs = data.rows.map((row) => row.id);
+        const orderedIDs =
+          (this.count || this.focusedRow) && this.view.page === this.page.page
+            ? [
+                ...this.page.ids.filter((id) => latestIDs.includes(id)),
+                ...latestIDs.filter((id) => !this.page.ids.includes(id)),
+              ]
+            : latestIDs;
+        const byID = Object.fromEntries(data.rows.map((row) => [row.id, row]));
+        const refreshRows = new Map(orderedIDs.map((id) => [id, byID[id]]));
+        for (const row of retained) refreshRows.set(row.id, row);
+        for (const row of this.rows) {
+          if (
+            row.kind === "bacnet" &&
+            !draftIDs.includes(row.id) &&
+            refreshRows.has(row.parentId) &&
+            this.childPages[row.parentId]?.ids.includes(row.id)
+          )
+            refreshRows.set(row.id, row);
+        }
+        this.rows = [...refreshRows.values()];
+        this.detailsReady = this.includeDetails;
+        this.storageReady = !!this.storageScope;
+        this.page = { page: this.view.page, total: data.total, ids: orderedIDs };
+        const previousChildPages = this.childPages;
+        for (const controller of this.childRequests.values()) controller.abort();
+        this.expanded = this.expanded.filter(
+          (id) => id.startsWith("draft-") || refreshRows.has(id),
+        );
+        this.childPages = Object.fromEntries(
+          Object.entries(previousChildPages).filter(([id]) => this.expanded.includes(id)),
+        );
+        for (const id of this.expanded) {
+          if (!id.startsWith("draft-")) void this.loadChildren(id, previousChildPages[id]?.page);
+        }
         this.canWrite = data.canWrite;
         this.cursor = data.cursor;
+        void this.refreshOptions();
       }
       this.status = "connecting";
       const source = new EventSource(this.path + "/events?after=" + this.cursor);
@@ -111,7 +207,20 @@ export class ProjectSession {
           void this.connect(true);
           return;
         }
-        this.apply(change.row);
+        const row = change.row;
+        const known = this.rows.some((item) => item.id === row.id);
+        if (known) this.apply(row);
+        const deleted = row.values["@deleted"] === "true";
+        if (
+          (row.kind === "device" && ((!known && row.revision === 1) || deleted)) ||
+          !!this.view.query
+        ) {
+          clearTimeout(this.liveRefresh);
+          this.liveRefresh = setTimeout(() => void this.connect(true), 200);
+        }
+        if (row.kind === "bacnet" && this.expanded.includes(row.parentId) && (!known || deleted)) {
+          void this.loadChildren(row.parentId, this.childPages[row.parentId]?.page);
+        }
         this.cursor = change.cursor;
       });
       source.addEventListener("presence", (event) => {
@@ -158,8 +267,21 @@ export class ProjectSession {
   }
 
   private deny() {
+    this.persist();
+    this.storageReady = false;
     if (this.cursor !== null) void this.onAccessChange();
     this.rows = [];
+    this.page = { page: 0, total: 0, ids: [] };
+    this.expanded = [];
+    this.childPages = {};
+    this.childErrors = {};
+    this.references = {};
+    this.deletedRevisions = {};
+    for (const controller of this.childRequests.values()) controller.abort();
+    this.drafts = {};
+    this.creates = [];
+    this.attempt = null;
+    this.planning = { nodes: [], catalog: [], assignments: [], templates: [] };
     this.canWrite = false;
     this.presence = 0;
     this.status = "denied";
@@ -168,55 +290,480 @@ export class ProjectSession {
 
   private apply(row: EditorRow) {
     const current = this.rows.find((item) => item.id === row.id);
-    if (!current) this.rows = [...this.rows, row];
+    if ((this.deletedRevisions[row.id] ?? 0) >= row.revision) return;
+    if (row.values["@deleted"] === "true") {
+      this.deletedRevisions[row.id] = row.revision;
+      if (current && row.revision > current.revision)
+        this.rows = this.rows.filter((item) => item.id !== row.id);
+    } else if (!current) this.rows = [...this.rows, row];
     else if (row.revision > current.revision)
       this.rows = this.rows.map((item) => (item.id === row.id ? row : item));
   }
 
-  async create(
-    row: Pick<EditorRow, "kind" | "parentId" | "values"> & { operationId: string },
-  ): Promise<{ row: EditorRow } | { field: string }> {
-    const response = await fetch(this.path + "/rows", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(row),
-      mode: "same-origin",
-      signal: this.life.signal,
+  private viewQuery() {
+    return new URLSearchParams({
+      q: this.view.query,
+      system: this.view.system,
+      offset: String(this.view.page * pageSize),
+      fields: this.includeDetails ? "full" : "summary",
     });
-    if (response.status === 422) {
-      const body = await response.json();
-      return { field: body.field };
-    }
-    if (response.status === 403 || response.status === 401) await this.connect(true);
-    if (!response.ok) throw new Error("create_unavailable");
-    const change: Change = await response.json();
-    this.apply(change.row);
-    return { row: change.row };
   }
-  async save(edit: Edit): Promise<"saved" | "conflict" | "invalid" | "denied"> {
-    const response = await fetch(this.path + "/edits", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(edit),
-      mode: "same-origin",
-      signal: this.life.signal,
-    });
-    if (response.status === 409) {
-      const body = await response.json();
-      if (body.row) {
-        this.apply(body.row);
-        return "conflict";
+
+  async loadDeviceDetails() {
+    if (this.detailsReady) return;
+    this.includeDetails = true;
+    await this.connect(true);
+  }
+
+  selectView(system: string, query: string, page = 0) {
+    if (system === this.view.system && query === this.view.query && page === this.view.page) return;
+    this.view = { system, query, page };
+    clearTimeout(this.liveRefresh);
+    void this.connect(true);
+  }
+
+  async toggleChildren(id: string) {
+    if (this.expanded.includes(id)) {
+      this.childRequests.get(id)?.abort();
+      this.expanded = this.expanded.filter((value) => value !== id);
+      return;
+    }
+    this.expanded = [...this.expanded, id];
+    if (!id.startsWith("draft-")) await this.loadChildren(id);
+  }
+
+  async loadChildren(id: string, page = this.childPages[id]?.page ?? 0) {
+    this.childRequests.get(id)?.abort();
+    const controller = new AbortController();
+    this.childRequests.set(id, controller);
+    const signal = AbortSignal.any([controller.signal, this.life.signal]);
+    if (this.childErrors[id]) this.childErrors = { ...this.childErrors, [id]: "" };
+    try {
+      const response = await fetch(
+        this.path +
+          "/editor/devices/" +
+          encodeURIComponent(id) +
+          "/bacnet?offset=" +
+          page * pageSize,
+        { cache: "no-store", signal },
+      );
+      if (!response.ok) throw new Error("bacnet_unavailable");
+      const data: Snapshot = await response.json();
+      if (signal.aborted || !this.expanded.includes(id)) return;
+      if (data.total > 0 && !data.rows.length && page > 0) {
+        await this.loadChildren(id, Math.floor((data.total - 1) / pageSize));
+        return;
+      }
+      for (const row of data.rows) this.apply(row);
+      this.references = { ...this.references, [id]: data.references ?? [] };
+      this.childPages = {
+        ...this.childPages,
+        [id]: { page, total: data.total, ids: data.rows.map((row) => row.id) },
+      };
+    } catch {
+      if (!signal.aborted)
+        this.childErrors = {
+          ...this.childErrors,
+          [id]: "BACnet-Objekte konnten nicht geladen werden.",
+        };
+    } finally {
+      if (this.childRequests.get(id) === controller) this.childRequests.delete(id);
+    }
+  }
+
+  private async retain(ids: string[]) {
+    const rows: EditorRow[] = [];
+    for (let i = 0; i < ids.length; i += retainLimit) {
+      const params = new URLSearchParams(ids.slice(i, i + retainLimit).map((id) => ["id", id]));
+      const response = await fetch(this.path + "/editor/drafts?" + params, {
+        cache: "no-store",
+        signal: this.life.signal,
+      });
+      if (!response.ok) throw new Error("draft_reconciliation_unavailable");
+      rows.push(...(await response.json()));
+    }
+    return rows;
+  }
+
+  private async refreshOptions() {
+    const generation = this.generation;
+    try {
+      const response = await fetch(this.path + "/planning", {
+        cache: "no-store",
+        signal: this.life.signal,
+      });
+      if (!response.ok) return;
+      const data: Planning = await response.json();
+      if (generation === this.generation && this.status !== "denied") this.planning = data;
+    } catch {
+      // The next snapshot retries the catalogue and assignment read.
+    }
+  }
+
+  referenceChoices(parentId: string, excluded: string) {
+    const resolved = new Set<string>();
+    return [...this.displayed, ...(this.references[parentId] ?? [])]
+      .filter((row) => {
+        if (
+          row.kind !== "bacnet" ||
+          row.parentId !== parentId ||
+          row.id === excluded ||
+          resolved.has(row.id) ||
+          this.deleted(row) ||
+          ((this.deletedRevisions[row.id] ?? 0) >= row.revision && row.revision > 0)
+        )
+          return false;
+        resolved.add(row.id);
+        return true;
+      })
+      .map((row) => ({
+        id: row.id,
+        name: [
+          this.value(row, "fixedText"),
+          this.value(row, "softwareType"),
+          this.value(row, "softwareNumber"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      }));
+  }
+
+  value(row: EditorRow, field: Field) {
+    return this.drafts[row.id]?.values[field] ?? row.values[field] ?? "";
+  }
+
+  has(row: EditorRow, field?: Field) {
+    const draft = this.drafts[row.id];
+    if (row.revision === 0) return true;
+    return draft && (field ? field in draft.values : true);
+  }
+
+  deleted(row: EditorRow) {
+    return !!this.drafts[row.id]?.delete;
+  }
+
+  conflicts(row: EditorRow) {
+    const draft = this.drafts[row.id];
+    if (!draft) return false;
+    const latest = this.rows.find((item) => item.id === row.id);
+    return (
+      !latest ||
+      this.serverConflict === row.id ||
+      (latest.revision !== draft.base.revision &&
+        (draft.delete ||
+          draft.base.values === null ||
+          Object.entries(draft.values).some(([field, value]) => {
+            const key = field as Field;
+            return latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value;
+          })))
+    );
+  }
+
+  stage(row: EditorRow, field: Field, value: string) {
+    if (!this.canWrite || this.locked) return;
+    const changes: Values = { [field]: value };
+    if (field === "systemPartId" && this.value(row, "apparatId")) {
+      const entry = this.planning.catalog.find((item) => item.id === this.value(row, "apparatId"));
+      if (entry?.parentId && entry.parentId !== value) changes.apparatId = "";
+    }
+    if (row.revision === 0) {
+      this.creates = this.creates.map((item) =>
+        item.draftId === row.id ? { ...item, values: { ...item.values, ...changes } } : item,
+      );
+    } else {
+      const draft = this.drafts[row.id] ?? { base: row, values: {}, delete: false };
+      const values = { ...draft.values, ...changes };
+      for (const key of Object.keys(changes) as Field[]) {
+        if (changes[key] === (row.values[key] ?? "")) delete values[key];
+      }
+      if (Object.keys(values).length === 0 && !draft.delete) this.reset(row);
+      else this.drafts = { ...this.drafts, [row.id]: { ...draft, values } };
+    }
+    this.error = null;
+    this.message = "";
+  }
+
+  add(kind: Kind, parentId: string, values: Values) {
+    if (!this.canWrite || this.locked) return "";
+    const draftId = "draft-" + crypto.randomUUID();
+    const systemId = kind === "device" && this.view.system !== "unassigned" ? this.view.system : "";
+    this.creates = [
+      ...this.creates,
+      { draftId, kind, parentId, values, ...(systemId && { systemId }) },
+    ];
+    this.message = "";
+    return draftId;
+  }
+
+  remove(row: EditorRow) {
+    if (!this.canWrite || this.locked) return;
+    if (row.revision === 0) this.reset(row);
+    else if (row.kind === "bacnet") {
+      const draft = this.drafts[row.id];
+      this.drafts = {
+        ...this.drafts,
+        [row.id]: { base: draft?.base ?? row, values: {}, delete: true },
+      };
+    }
+  }
+
+  reset(row: EditorRow, field?: Field) {
+    if (this.locked) return;
+    if (this.error?.rowId === row.id) this.error = null;
+    if (row.revision === 0) {
+      if (field) this.stage(row, field, "");
+      else {
+        this.creates = this.creates.filter(
+          (item) => item.draftId !== row.id && item.parentId !== row.id,
+        );
+        this.expanded = this.expanded.filter((item) => item !== row.id);
+      }
+      return;
+    }
+    const draft = this.drafts[row.id];
+    if (!draft) return;
+    const next = { ...this.drafts };
+    if (field) {
+      const values = { ...draft.values };
+      delete values[field];
+      next[row.id] = { ...draft, values };
+      if (Object.keys(values).length === 0 && !draft.delete) delete next[row.id];
+    } else delete next[row.id];
+    this.drafts = next;
+    if (!next[row.id] && this.serverConflict === row.id) this.serverConflict = "";
+  }
+
+  rebase(row: EditorRow) {
+    const draft = this.drafts[row.id];
+    const latest = this.rows.find((item) => item.id === row.id);
+    if (!draft || !latest || !this.canWrite || this.locked) return;
+    this.drafts = { ...this.drafts, [row.id]: { ...draft, base: latest } };
+    if (this.serverConflict === row.id) this.serverConflict = "";
+    this.message = "";
+  }
+
+  discard() {
+    if (this.locked) return;
+    this.drafts = {};
+    this.creates = [];
+    this.error = null;
+    this.serverConflict = "";
+    this.message = "";
+  }
+
+  async useTemplate(template: Template, designation: string) {
+    const response = await fetch(
+      this.path +
+        "/editor-templates/" +
+        encodeURIComponent(template.id) +
+        "?version=" +
+        template.version,
+      {
+        cache: "no-store",
+        signal: this.life.signal,
+      },
+    );
+    if (!response.ok) throw new Error("template_unavailable");
+    return this.addTemplateDraft((await response.json()) as TemplateBody, designation);
+  }
+
+  addTemplateDraft(body: TemplateBody, designation: string) {
+    if (!this.canWrite || this.locked) return;
+    const values = { ...body.device, designation };
+    delete values.number;
+    const parentId = this.add("device", "", values);
+    const ids = body.children.map(() => "draft-" + crypto.randomUUID());
+    const mapping = new Map(body.childIds?.map((id, index) => [id, ids[index]]));
+    this.creates = [
+      ...this.creates,
+      ...body.children.map((entry, index): NewDraft => {
+        const values = { ...entry };
+        if (values.softwareReferenceId)
+          values.softwareReferenceId =
+            mapping.get(values.softwareReferenceId) ?? values.softwareReferenceId;
+        return { draftId: ids[index], kind: "bacnet", parentId, values };
+      }),
+    ];
+    return parentId;
+  }
+
+  private canPlace(item: NewDraft) {
+    return (
+      !item.parentId ||
+      this.rows.some((row) => row.id === item.parentId) ||
+      this.creates.some((parent) => parent.draftId === item.parentId && parent.kind === "device")
+    );
+  }
+
+  private restoreLocalDraft(scope: string | undefined) {
+    if (!scope || !/^[a-f0-9]{64}$/.test(scope) || scope === this.storageScope) return;
+    this.storageReady = false;
+    this.storageScope = scope;
+    const saved = readEditorDraft(scope) as Partial<StoredEditorDraft> | null;
+    this.drafts = {};
+    this.creates = [];
+    this.attempt = null;
+    this.serverConflict = "";
+    if (Array.isArray(saved?.rows)) {
+      this.drafts = Object.fromEntries(
+        saved.rows
+          .filter(
+            (row) =>
+              row &&
+              typeof row.id === "string" &&
+              Number.isSafeInteger(row.expectedRevision) &&
+              row.values &&
+              typeof row.values === "object" &&
+              typeof row.delete === "boolean",
+          )
+          .map(({ id, expectedRevision, values, delete: remove }) => [
+            id,
+            {
+              base: { revision: expectedRevision, values: null },
+              values,
+              delete: remove,
+            },
+          ]),
+      );
+    }
+    if (Array.isArray(saved?.creates)) {
+      this.creates = saved.creates.filter(
+        (row) =>
+          row &&
+          typeof row.draftId === "string" &&
+          typeof row.parentId === "string" &&
+          (row.kind === "device" || row.kind === "bacnet") &&
+          row.values &&
+          typeof row.values === "object",
+      );
+    }
+    const attempt = saved?.attempt;
+    if (
+      attempt &&
+      typeof attempt.operationId === "string" &&
+      Array.isArray(attempt.rows) &&
+      Array.isArray(attempt.creates)
+    )
+      this.attempt = attempt;
+  }
+
+  persist() {
+    if (!this.storageReady || this.storageGeneration !== editorDraftGeneration()) return;
+    const rows = Object.entries(this.drafts).map(([id, draft]) => ({
+      id,
+      expectedRevision: draft.base.revision,
+      values: draft.values,
+      delete: draft.delete,
+    }));
+    const creates = this.creates;
+    const attempt = this.attempt;
+    writeEditorDraft(
+      this.storageScope,
+      rows.length || creates.length || attempt ? { rows, creates, attempt } : null,
+    );
+  }
+
+  discardUnavailable() {
+    if (this.locked) return;
+    this.drafts = Object.fromEntries(
+      Object.entries(this.drafts).filter(([id]) => this.rows.some((row) => row.id === id)),
+    );
+    this.creates = this.creates.filter((item) => this.canPlace(item));
+    this.message = "";
+    this.serverConflict = "";
+  }
+
+  private payload(): Batch | null {
+    if (this.unavailable) {
+      this.message = "Entwürfe ohne aktuellen Zugriff können nicht gespeichert werden.";
+      return null;
+    }
+    const rows: Batch["rows"] = [];
+    for (const [id, draft] of Object.entries(this.drafts)) {
+      const latest = this.rows.find((row) => row.id === id);
+      if (!latest || this.conflicts(latest)) {
+        this.message = "Prüfen Sie den Konflikt in der betroffenen Zeile.";
+        return null;
+      }
+      rows.push({
+        id,
+        expectedRevision: latest.revision,
+        values: draft.values,
+        delete: draft.delete,
+      });
+    }
+    const entries = [
+      ...rows.map((row) => ({ id: row.id, values: row.values })),
+      ...this.creates.map((row) => ({ id: row.draftId, values: row.values })),
+    ];
+    for (const { id, values } of entries) {
+      for (const [key, value] of Object.entries(values)) {
+        const field = key as Field;
+        const message = validation(field, value);
+        if (message) {
+          this.error = { rowId: id, field, message };
+          this.message = "Prüfen Sie das markierte Feld.";
+          return null;
+        }
       }
     }
-    if (response.status === 422) return "invalid";
-    if ([403, 401].includes(response.status)) {
+    return { operationId: crypto.randomUUID(), rows, creates: this.creates };
+  }
+
+  async commit() {
+    if (this.pending || !this.canWrite || this.status !== "live" || !this.count) return;
+    this.error = null;
+    this.attempt ??= this.payload();
+    if (!this.attempt) return;
+    this.persist();
+    this.pending = true;
+    this.message = "Wird gespeichert …";
+    try {
+      const response = await fetch(this.path + "/edits/batch", {
+        method: "POST",
+        mode: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(this.attempt),
+        signal: this.life.signal,
+      });
+      if (!response.ok) {
+        if (response.status === 408 || response.status >= 500) throw new Error("save_unavailable");
+        const body = await response.json().catch(() => ({}));
+        this.attempt = null;
+        if (response.status === 409 && body.row) {
+          this.apply(body.row);
+          this.serverConflict = body.row.id;
+          this.message = "Der Serverstand hat sich geändert. Prüfen Sie den Konflikt.";
+        } else if (response.status === 422) {
+          const message =
+            "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.";
+          this.error = { rowId: body.rowId ?? "", field: body.field ?? "", message };
+          this.message = message;
+          if (body.field === "alarm") await this.refreshOptions();
+        } else if ([401, 403, 404].includes(response.status)) {
+          await this.connect(true);
+          this.message = "Die Schreibberechtigung oder der Projektzugriff hat sich geändert.";
+        } else {
+          this.message = "Der Entwurf konnte nicht gespeichert werden.";
+        }
+        return;
+      }
+      const data: { changes: Change[]; createdIds?: Record<string, string> } =
+        await response.json();
+      for (const change of data.changes) this.apply(change.row);
+      this.attempt = null;
+      this.expanded = this.expanded
+        .map((id) => (id.startsWith("draft-") ? (data.createdIds?.[id] ?? "") : id))
+        .filter(Boolean);
+      this.drafts = {};
+      this.creates = [];
+      this.serverConflict = "";
+      this.message = "Gespeichert.";
       await this.connect(true);
-      return "denied";
+    } catch {
+      this.message = "Speicherung unbestätigt. Speichern wiederholt denselben Vorgang.";
+    } finally {
+      this.pending = false;
     }
-    if (!response.ok) throw new Error("edit_unavailable");
-    const change: Change = await response.json();
-    // Only ordered stream events advance the delivery cursor. An HTTP reply can overtake another row's event.
-    this.apply(change.row);
-    return "saved";
   }
 }

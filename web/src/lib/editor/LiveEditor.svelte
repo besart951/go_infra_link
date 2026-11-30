@@ -1,43 +1,86 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
+  import BacnetDetails from "./BacnetDetails.svelte";
   import CreateRow from "./CreateRow.svelte";
   import EditorCell from "./EditorCell.svelte";
-  import { columns, ProjectSession, type Kind } from "./session.svelte";
+  import TemplateAssistant from "./TemplateAssistant.svelte";
+  import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
+  import { ProjectSession } from "./session.svelte";
   import "./editor.css";
 
-  let { projectId, onAccessChange }: { projectId: string; onAccessChange: () => Promise<void> } = $props();
-  // The parent keys this component by tenant and project. Each subscription owns its cursor and drafts.
-  const session = untrack(() => new ProjectSession(projectId, onAccessChange));
-  const kinds: Kind[] = ["device", "bacnet"];
-  let filter = $state("");
-  let query = $derived(filter.trim().toLocaleLowerCase("de-CH"));
-  const titles = { device: "Feldgeräte", bacnet: "BACnet-Objekte" };
-  let parents = $derived(new Map(session.rows.filter((row) => row.kind === "device").map((row) => [row.id, row.values.designation])));
-  let matchingRows = $derived(new Set(session.rows.filter((row) =>
-    !query || [...Object.values(row.values), parents.get(row.parentId)].some((value) =>
-      String(value ?? "").toLocaleLowerCase("de-CH").includes(query),
-    ),
-  ).map((row) => row.id)));
+  let { projectId, system, initialSearch, onSystemChange, onAccessChange }: {
+    projectId: string; system: string; initialSearch: string; onSystemChange: (id: string) => void; onAccessChange: () => Promise<void>;
+  } = $props();
+  const session = untrack(() => new ProjectSession(projectId, system, initialSearch.trim(), onAccessChange));
+  const pageSize = 100;
+  let filter = $state(untrack(() => initialSearch.trim()));
+  let filterTimer: ReturnType<typeof setTimeout>;
+  let showDetails = $state(false);
+  let showSpecs = $state(false);
+  let systems = $derived(session.planning.nodes.filter((node) => node.kind === "system"));
+  let devices = $derived(session.displayed.filter((row) => row.kind === "device" && (
+    session.page.ids.includes(row.id) || session.has(row) || session.focusedRow === row.id ||
+      session.displayed.some((child) => child.parentId === row.id && (session.has(child) || session.focusedRow === child.id))
+  )));
+  let lastPage = $derived(Math.max(0, Math.ceil(session.page.total / pageSize) - 1));
   const statusText = {
     loading: "Editor wird geladen …", connecting: "Live-Verbindung wird aufgebaut …",
     live: "Live verbunden", offline: "Offline · Lokale Entwürfe bleiben erhalten.",
     denied: "Sie haben keinen Zugriff mehr auf dieses Projekt.",
   };
 
+  function fields(kind: Kind) {
+    return [...columns[kind], ...(showDetails && (kind === "bacnet" || session.detailsReady) ? detailColumns[kind] : []),
+      ...(showSpecs && kind === "device" && session.detailsReady ? specifications : [])];
+  }
+
+  async function save() {
+    const saveButton = document.activeElement;
+    await session.commit();
+    if (!session.count && saveButton instanceof HTMLElement && !saveButton.isConnected && document.activeElement === document.body)
+      document.getElementById("editor-filter")?.focus();
+    const rowId = session.error?.rowId || session.conflictId;
+    if (!rowId) return;
+    const row = session.displayed.find((item) => item.id === rowId);
+    if (!row) return;
+    if (row.kind === "bacnet" && !session.expanded.includes(row.parentId)) await session.toggleChildren(row.parentId);
+    if (specifications.some((item) => item.field === session.error?.field)) showSpecs = true;
+    if (detailColumns[row.kind].some((item) => item.field === session.error?.field)) showDetails = true;
+    if ((showDetails || showSpecs) && row.kind === "device") await session.loadDeviceDetails();
+    await tick();
+    (document.getElementById("cell-" + row.id + "-" + session.error?.field) ??
+      document.getElementById("editor-action-" + row.id))?.focus();
+  }
+
+  function setSystem(id: string) {
+    clearTimeout(filterTimer);
+    session.selectView(id, filter.trim());
+    onSystemChange(id);
+  }
+
+  $effect(() => session.persist());
+
   onMount(() => {
-    const current = session;
-    void current.connect();
-    return () => current.close();
+    void session.connect();
+    return () => { clearTimeout(filterTimer); session.close(); };
   });
 </script>
 
-<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} />
+<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} onpagehide={() => session.persist()} />
 
-<section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title">
+<section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title"
+  onfocusin={(event) => {
+    const target = event.target;
+    session.focusedRow = target instanceof HTMLElement ? target.closest<HTMLElement>("tr[data-row-id]")?.dataset.rowId ?? "" : "";
+  }}
+  onfocusout={(event) => {
+    const target = event.relatedTarget;
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) session.focusedRow = "";
+  }}>
   <div class="editor-heading">
     <h2 id="editor-title">Projekteditor</h2>
-    <div role="status" aria-live="polite" class="editor-status">
+    <div class="editor-status" role="status">
       <span class="editor-connection" data-status={session.status}>{statusText[session.status]}</span>
       {#if session.status === "live"}
         <span>{session.presence} {session.presence === 1 ? "Person" : "Personen"} im Projekt</span>
@@ -45,50 +88,186 @@
       {/if}
     </div>
   </div>
-  {#if session.canWrite || session.rows.length}
+  {#if session.canWrite || session.displayed.length || filter || system}
     <div class="editor-toolbar">
-      {#if session.rows.length}
-        <label class="infra-visually-hidden" for="editor-filter">Feldgeräte und BACnet suchen</label>
-        <div class="infra-search">
-          <Search size={16} aria-hidden="true" />
-          <input id="editor-filter" type="search" placeholder="Suchen …" bind:value={filter} />
-        </div>
+      <label class="infra-visually-hidden" for="editor-filter">Feldgeräte und BACnet suchen</label>
+      <div class="infra-search">
+        <Search size={16} aria-hidden="true" />
+        <input id="editor-filter" type="search" placeholder="Suchen …" bind:value={filter}
+          maxlength="250" oninput={(event) => {
+            clearTimeout(filterTimer);
+            const query = event.currentTarget.value.trim();
+            filterTimer = setTimeout(() => session.selectView(system, query), 240);
+          }} />
+      </div>
+      <div>
+        <label class="infra-visually-hidden" for="editor-system">Nach System filtern</label>
+        <select id="editor-system" value={system} onchange={(event) => setSystem(event.currentTarget.value)}>
+          <option value="">Alle Systeme</option>
+          <option value="unassigned">Ohne System</option>
+          {#if system && system !== "unassigned" && !systems.some((item) => item.id === system)}
+            <option value={system}>Gewähltes System</option>
+          {/if}
+          {#each systems as item (item.id)}
+            <option value={item.id}>{item.name}</option>
+          {/each}
+        </select>
+      </div>
+      {#if session.canWrite}
+        <CreateRow {session} />
+        <TemplateAssistant {session} />
       {/if}
-      {#if session.canWrite}<CreateRow {session} />{/if}
+    </div>
+    <div class="editor-toolbar editor-view-options">
+      <label><input type="checkbox" bind:checked={showDetails} onchange={(event) => {
+        if (event.currentTarget.checked) void session.loadDeviceDetails();
+      }} /> Weitere Felder</label>
+      <label><input type="checkbox" bind:checked={showSpecs} onchange={(event) => {
+        if (event.currentTarget.checked) void session.loadDeviceDetails();
+      }} /> Gerätespezifikationen</label>
+      {#if (showDetails || showSpecs) && !session.detailsReady && session.status !== "offline"}
+        <span role="status">Gerätedetails werden geladen …</span>
+      {/if}
     </div>
   {/if}
-  {#if session.rows.length}
-    {#each kinds as kind (kind)}
-      {@const rows = session.rows.filter((row) => row.kind === kind)}
-      {#if rows.length}
-        <h3 id={"editor-" + kind}>{titles[kind]}</h3>
-        {#if query && !rows.some((row) => matchingRows.has(row.id))}
-          <p class="editor-no-results">Keine passenden Einträge.</p>
-        {/if}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users scroll wide engineering tables in this named region.) -->
-        <div class="editor-scroll" role="region" aria-labelledby={"editor-" + kind} tabindex="0">
-          <table aria-labelledby={"editor-" + kind}>
-            <thead><tr>
-              {#if kind === "bacnet"}<th scope="col">Feldgerät</th>{/if}
-              {#each columns[kind] as column (column.field)}<th scope="col">{column.label}</th>{/each}
-            </tr></thead>
-            <tbody>
-              {#each rows as row (row.id)}
-                <tr data-row-id={row.id} class:filtered-row={!matchingRows.has(row.id)}>
-                  {#if kind === "bacnet"}<th scope="row">{parents.get(row.parentId) ?? "–"}</th>{/if}
-                  {#each columns[kind] as column (column.field)}
-                    <td><EditorCell {row} field={column.field} label={column.label} {session}/></td>
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {:else}
-        <p>Keine {titles[kind]} vorhanden.</p>
-      {/if}
-    {/each}
-  {:else if session.status === "live"}
-    <p>Das Projekt enthält noch keine Feldgeräte oder BACnet-Objekte.</p>
+
+  {#if session.count}
+    <div class="editor-drafts workspace-panel" aria-label="Arbeitsentwurf">
+      <span>{session.count} {session.count === 1 ? "Zeile mit Entwurf" : "Zeilen mit Entwürfen"}</span>
+      <button type="button" onclick={save} disabled={session.pending || !session.canWrite || session.status !== "live" || (session.unavailable > 0 && !session.locked)}>Entwurf speichern</button>
+      <button class="secondary" type="button" onclick={() => session.discard()} disabled={session.locked}>Alle Entwürfe verwerfen</button>
+    </div>
+    {#if session.unavailable > 0 && session.status === "live"}
+      <div class="editor-drafts workspace-panel" aria-label="Entwürfe ohne Zugriff">
+        <p role="status">
+          {session.unavailable} {session.unavailable === 1 ? "Entwurf ist" : "Entwürfe sind"}
+          durch eine geänderte Projektfreigabe oder gelöschte Zeilen nicht mehr verfügbar.
+        </p>
+        <button type="button" class="secondary" disabled={session.locked}
+          onclick={() => session.discardUnavailable()}>Nicht verfügbare Entwürfe verwerfen</button>
+      </div>
+    {/if}
   {/if}
+  <p class="editor-message" role="status">{session.message}</p>
+
+  {#if devices.length}
+    {@const group = fields("device")}
+    <h3 id="editor-device">Feldgeräte</h3>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (A named region exposes horizontal table scrolling to keyboard users.) -->
+    <div class="editor-scroll" role="region" aria-labelledby="editor-device" tabindex="0">
+      <table aria-labelledby="editor-device">
+        <thead><tr>
+          {#each group as column (column.field)}<th scope="col">{column.label}</th>{/each}
+          <th scope="col">Aktionen</th>
+        </tr></thead>
+        <tbody>
+          {#each devices as row (row.id)}
+            <tr data-row-id={row.id} class:row-draft={session.has(row)}>
+              {#each group as column (column.field)}
+                <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
+              {/each}
+              <td class="editor-row-actions">
+                <button class="secondary" type="button" aria-expanded={session.expanded.includes(row.id)}
+                  aria-controls={session.expanded.includes(row.id) ? "bacnet-" + row.id : undefined}
+                  onclick={() => session.toggleChildren(row.id)}>BACnet-Objekte</button>
+                {@render actions(row)}
+              </td>
+            </tr>
+            {#if session.expanded.includes(row.id)}
+              {@const page = session.childPages[row.id]}
+              {@const children = session.displayed.filter((child) => child.kind === "bacnet" && child.parentId === row.id &&
+                (page?.ids.includes(child.id) || session.has(child) || session.focusedRow === child.id))}
+              <tr><td colspan={group.length + 1} class="editor-child-slot">
+                <section id={"bacnet-" + row.id} aria-labelledby={"bacnet-title-" + row.id}>
+                  <h4 id={"bacnet-title-" + row.id}>BACnet-Objekte · {session.value(row, "designation")}</h4>
+                  {#if session.childErrors[row.id]}
+                    <p role="status">{session.childErrors[row.id]}</p>
+                    <button type="button" class="secondary" onclick={() => session.loadChildren(row.id)}>Erneut laden</button>
+                  {/if}
+                  {#if children.length}
+                    {@render childTable(row.id, children)}
+                  {:else if page || row.revision === 0}
+                    <p>Für dieses Feldgerät gibt es keine BACnet-Objekte.</p>
+                  {:else if !session.childErrors[row.id]}
+                    <p role="status">BACnet-Objekte werden geladen …</p>
+                  {/if}
+                  {#if page && page.total > pageSize}
+                    {@render pagination("BACnet-Objekte", page.page, Math.ceil(page.total / pageSize) - 1,
+                      (index) => void session.loadChildren(row.id, index))}
+                  {/if}
+                </section>
+              </td></tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if lastPage > 0}
+      {@render pagination("Feldgeräte", session.page.page, lastPage,
+        (index) => session.selectView(system, filter.trim(), index))}
+    {/if}
+  {:else if session.status === "live"}
+    <p>{filter || system ? "Keine passenden Feldgeräte." : "Das Projekt enthält noch keine Feldgeräte."}</p>
+  {/if}
+
+  {#snippet actions(row: EditorRow)}
+    {#if row.kind === "bacnet"}<BacnetDetails {session} {row} />{/if}
+    {#if session.conflicts(row)}
+      <p>Konflikt mit dem Serverstand.</p>
+      {#if session.rows.some((item) => item.id === row.id)}
+        <button class="secondary" type="button" disabled={!session.canWrite || session.locked}
+          onclick={async () => {
+            session.rebase(row);
+            await tick();
+            document.getElementById("cell-" + row.id + "-" + columns[row.kind][0].field)?.focus();
+          }}>Entwurf übernehmen</button>
+      {/if}
+    {/if}
+    {#if session.has(row)}
+      {#if session.deleted(row)}<p>Zum Löschen vorgemerkt.</p>{/if}
+      <button id={"editor-action-" + row.id} class="secondary" type="button" disabled={session.locked}
+        onclick={() => session.reset(row)}>{row.revision === 0 ? "Entwurf entfernen" : "Zeile zurücksetzen"}</button>
+    {:else if row.kind === "bacnet" && session.canWrite}
+      <button id={"editor-action-" + row.id} class="secondary editor-delete" type="button" disabled={session.locked}
+        onclick={() => session.remove(row)}>Löschen vormerken</button>
+    {/if}
+  {/snippet}
+
+  {#snippet childTable(deviceId: string, rows: EditorRow[])}
+    {@const group = fields("bacnet")}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The inner table can be wider than the device row.) -->
+    <div class="editor-scroll editor-child-scroll" role="region" aria-labelledby={"bacnet-title-" + deviceId} tabindex="0">
+      <table aria-labelledby={"bacnet-title-" + deviceId}>
+        <thead><tr>
+          {#each group as column (column.field)}<th scope="col">{column.label}</th>{/each}
+          {#if session.canWrite || session.count}<th scope="col">Aktionen</th>{/if}
+        </tr></thead>
+        <tbody>
+          {#each rows as row (row.id)}
+            <tr data-row-id={row.id} class:row-draft={session.has(row)} class:row-deleted={session.deleted(row)}>
+              {#each group as column (column.field)}
+                <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
+              {/each}
+              {#if session.canWrite || session.count}<td class="editor-row-actions">{@render actions(row)}</td>{/if}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/snippet}
+
+  {#snippet pagination(label: string, current: number, max: number, select: (index: number) => void)}
+    <nav aria-label={label + " Seiten"} class="editor-pages">
+      <button class="secondary" type="button" disabled={current <= 0} onclick={() => select(current - 1)}>Zurück</button>
+      <span>Seite {current + 1} von {max + 1}</span>
+      <button class="secondary" type="button" disabled={current >= max} onclick={() => select(current + 1)}>Weiter</button>
+    </nav>
+  {/snippet}
 </section>
+
+
+
+
+
+
+

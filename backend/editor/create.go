@@ -15,6 +15,7 @@ type NewRow struct {
 	ParentID    string            `json:"parentId"`
 	Values      map[string]string `json:"values"`
 	OperationID string            `json:"operationId"`
+	SystemID    string            `json:"systemId,omitempty"`
 }
 
 func (s Store) Create(ctx context.Context, token, project string, input NewRow) (Change, error) {
@@ -32,6 +33,10 @@ func CreateTx(ctx context.Context, tx pgx.Tx, token, project string, input NewRo
 }
 
 func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow) (Change, error) {
+	return createTxHash(ctx, tx, key, project, input, true)
+}
+
+func createTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow, checkNumber bool) (Change, error) {
 	var result Change
 	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
@@ -57,10 +62,10 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
 		return result, err
 	}
-	var field string
-	err = tx.QueryRow(ctx, "SELECT cursor,row_after,field FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field)
+	var field, assignedSystem string
+	err = tx.QueryRow(ctx, "SELECT cursor,row_after,field,after_value FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field, &assignedSystem)
 	if err == nil {
-		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || !maps.Equal(result.Row.Values, input.Values) {
+		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || assignedSystem != input.SystemID || !maps.Equal(result.Row.Values, input.Values) {
 			return result, ErrOperation
 		}
 		if _, err = StorageProject(ctx, tx, a.Tenant, project, result.Row.ID); err != nil {
@@ -74,11 +79,24 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	required := []string{"designation", "name"}
 	switch input.Kind {
 	case "bacnet":
+		if input.SystemID != "" {
+			return result, Invalid{"systemId"}
+		}
 		if input.ParentID == "" {
 			return result, Invalid{"parentId"}
 		}
 		required = []string{"fixedText", "softwareType", "softwareNumber"}
 	case "device":
+		if input.SystemID != "" {
+			var visible bool
+			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND kind='system')`, a.Tenant, a.Project, input.SystemID).Scan(&visible)
+			if err != nil {
+				return result, err
+			}
+			if !visible {
+				return result, Invalid{"systemId"}
+			}
+		}
 		if input.ParentID != "" {
 			return result, Invalid{"parentId"}
 		}
@@ -90,10 +108,13 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 			return result, Invalid{f}
 		}
 	}
-	if len(input.Values) != len(required) {
-		return result, access.ErrInput
-	}
+
 	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
+	for field, value := range row.Values {
+		if err := validateField(ctx, tx, a, row, field, value); err != nil {
+			return result, err
+		}
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, storage, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
@@ -110,8 +131,18 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	if err != nil {
 		return result, err
 	}
+	if input.SystemID != "" {
+		if _, err := tx.Exec(ctx, `INSERT INTO device_assignments(tenant_id,project_id,device_id,system_id) VALUES($1,$2,$3,$4)`, a.Tenant, storage, row.ID, input.SystemID); err != nil {
+			return result, err
+		}
+		if checkNumber && row.Values["number"] != "" {
+			if err := ValidateApparatNumber(ctx, tx, a.Tenant, row.ID); err != nil {
+				return result, err
+			}
+		}
+	}
 	result = Change{row, cursor + 1}
-	return result, record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", OperationID: input.OperationID}, "")
+	return result, record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", Value: input.SystemID, OperationID: input.OperationID}, "")
 }
 
 func record(ctx context.Context, tx pgx.Tx, a access.Actor, change Change, e Edit, before string) error {

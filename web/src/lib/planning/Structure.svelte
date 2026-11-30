@@ -2,6 +2,8 @@
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import CatalogFields from "./CatalogFields.svelte";
+  import {draftMetadata,catalogSummary,type CatalogMetadata} from "./catalog";
   import FacilityFields from "./FacilityFields.svelte";
   import Building2 from "@lucide/svelte/icons/building-2";
   import Network from "@lucide/svelte/icons/network";
@@ -11,7 +13,7 @@
   import { nodeLabels, entryLabels, type PlanningSession, type Facility, type Entry, type EntryKind, type NodeKind, type StructureDetails } from "./session.svelte";
   let {session, catalog = false}: {session:PlanningSession;catalog?:boolean}=$props();
   type Item = Facility | Entry;
-  const parents:Partial<Record<NodeKind|EntryKind,NodeKind|EntryKind>>={cabinet:"building",controller:"cabinet",system:"controller",device_type:"system_part",alarm_definition:"alarm_field"};
+  const parents:Partial<Record<NodeKind|EntryKind,NodeKind|EntryKind>>={cabinet:"building",controller:"cabinet",system:"controller",device_type:"system_part"};
   let items=$derived<Item[]>(catalog?session.data.catalog:session.data.nodes);
   let labels=$derived<Record<string,string>>(catalog?entryLabels:nodeLabels);
   let writable=$derived(session.canWrite && (!catalog || session.data.canManageCatalog));
@@ -24,6 +26,7 @@
   let name=$state("");
   let address=$state("");
   let notification=$state("");
+  let metadata=$state<CatalogMetadata>({});
   let details = $state<StructureDetails>({});
   let systemType = $state("");
   let code = $state("");
@@ -111,6 +114,7 @@
     details = item && "address" in item ? { ...item.details } : {};
     if (kind === "building" && !details.buildingGroup) details.buildingGroup = 1;
     systemType = item && "address" in item ? item.systemTypeId : "";
+    metadata = catalog ? draftMetadata(kind as EntryKind, item && "notificationId" in item ? item : undefined) : {};
     notification = item && "notificationId" in item ? item.notificationId : "";
     code = item && "notificationId" in item ? item.code : "";
     numberMin = item && "notificationId" in item ? item.numberMin || undefined : undefined;
@@ -123,6 +127,7 @@
   }
   function selectKind(event: Event & {currentTarget: HTMLSelectElement}) {
     kind = event.currentTarget.value as typeof kind;
+    metadata = catalog ? draftMetadata(kind as EntryKind) : {};
     parent = "";
     notification = "";
     address = "";
@@ -140,6 +145,7 @@
       name: name.trim(),
       parentId: requiredParent ? parent : "",
       ...(catalog ? {
+        metadata,
         notificationId: kind === "alarm_definition" ? notification : "",
         ...(kind === "system_type" ? {code, numberMin, numberMax} : {}),
       } : {address: kind === "controller" ? address.trim() : "", details, systemTypeId: systemType}),
@@ -208,6 +214,7 @@
                   {#if facility?.details?.code} · <span class="technical">{facility.details.code}-{facility.details.buildingGroup}</span>{/if}
                   {#if facility?.details?.gaDevice} · <span class="technical">{deviceName(facility)}</span>{/if}
                   {#if facility && childCount} · {childCount === 1 ? "1 Unterelement" : childCount + " Unterelemente"}{/if}
+                  {#if "notificationId" in item && catalogSummary(item,session.data.catalog)} · {catalogSummary(item,session.data.catalog)}{/if}
                   {#if "notificationId" in item && item.notificationId} · {parentNames.get(item.notificationId) ?? "Meldeklasse"}{/if}
                   {#if "numberMin" in item && item.kind === "system_type"} · {item.code} · {item.numberMin}–{item.numberMax}{/if}
                 </p>
@@ -298,6 +305,9 @@
           {#if session.invalidField === "numberMax"}<p>Der Bereich muss alle bereits verwendeten Nummern enthalten.</p>{/if}
           {#if session.invalidField === "code"}<p>Verwenden Sie einen freien Typcode.</p>{/if}
         {/if}
+        {#if catalog}
+          <fieldset class="catalog-details" disabled={session.busy}><CatalogFields kind={kind as EntryKind} bind:metadata entries={session.data.catalog} invalidField={session.invalidField} /></fieldset>
+        {/if}
         {#if kind==="alarm_definition"}
           <label for="entry-notification">Meldeklasse</label>
           <select id="entry-notification" name="notification" bind:value={notification} disabled={session.busy}>
@@ -336,6 +346,8 @@
   .network-detail h4 { margin: 0 0 .35rem; font-size: .875rem; }
   .network-detail dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .5rem 1rem; margin: 0; padding: .5rem 0; }
   .network-detail dd { margin: .15rem 0 0; font-variant-numeric: tabular-nums; }
+  .catalog-details {display:grid;gap:.35rem;border:0;margin:0;padding:0;min-width:0}
+  .catalog-details:empty {display:none}
   .structure-heading, .structure-label {
     display: flex;
     align-items: center;
