@@ -22,6 +22,7 @@ type RowDraft struct {
 	ExpectedRevision int64             `json:"expectedRevision"`
 	Values           map[string]string `json:"values"`
 	Delete           bool              `json:"delete"`
+	Reconcile        bool              `json:"reconcile,omitempty"`
 }
 
 type DraftTemplate struct {
@@ -211,12 +212,18 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			return result, access.ErrInput
 		}
 		seen[draft.ID] = true
+		if draft.Reconcile && draft.Delete {
+			return result, access.ErrInput
+		}
 		if draft.Delete {
 			deletingIDs = append(deletingIDs, draft.ID)
 			continue
 		}
 		fields := orderedFields(draft.Values)
-		revision := draft.ExpectedRevision
+		revision, err := expectedBatchRevision(ctx, tx, a, draft)
+		if err != nil {
+			return result, BatchError{draft.ID, err}
+		}
 		var change Change
 		if slices.ContainsFunc(fields, numberingField) {
 			numbers = append(numbers, numberCheck{draft.ID, draft.ID})

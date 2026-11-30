@@ -130,6 +130,12 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await expect(editor.getByText("Live verbunden", { exact: true })).toBeVisible();
     await expect(cell(editor, device.id, "designation")).toHaveValue("Messstelle-28");
     await expect(otherName).toHaveValue("Offline-Entwurf");
+
+    // A reload rehydrates only the authorised delta and its base revision.
+    await editor.reload();
+    await expect(editor.getByText("Live verbunden", { exact: true })).toBeVisible();
+    await expect(cell(editor, device.id, "designation")).toHaveValue("Messstelle-28");
+    await expect(otherName).toHaveValue("Offline-Entwurf");
     await save(editor).click();
     await expect(myName).toHaveValue("Offline-Entwurf");
 

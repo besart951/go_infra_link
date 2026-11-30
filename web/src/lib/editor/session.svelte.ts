@@ -43,7 +43,13 @@ type NewDraft = {
 };
 type Batch = {
   operationId: string;
-  rows: { id: string; expectedRevision: number; values: Values; delete: boolean }[];
+  rows: {
+    id: string;
+    expectedRevision: number;
+    values: Values;
+    delete: boolean;
+    reconcile?: boolean;
+  }[];
   creates: NewDraft[];
 };
 type StoredEditorDraft = {
@@ -480,11 +486,13 @@ export class ProjectSession {
       this.serverConflict === row.id ||
       (latest.revision !== draft.base.revision &&
         (draft.delete ||
-          draft.base.values === null ||
-          Object.entries(draft.values).some(([field, value]) => {
-            const key = field as Field;
-            return latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value;
-          })))
+          (draft.base.values !== null &&
+            Object.entries(draft.values).some(([field, value]) => {
+              const key = field as Field;
+              return (
+                latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value
+              );
+            }))))
     );
   }
 
@@ -733,9 +741,12 @@ export class ProjectSession {
         this.message = "Prüfen Sie den Konflikt in der betroffenen Zeile.";
         return null;
       }
+      const reconcile =
+        !draft.delete && draft.base.values === null && latest.revision !== draft.base.revision;
       rows.push({
         id,
-        expectedRevision: latest.revision,
+        expectedRevision: reconcile ? draft.base.revision : latest.revision,
+        ...(reconcile && { reconcile: true }),
         values: draft.values,
         delete: draft.delete,
       });
