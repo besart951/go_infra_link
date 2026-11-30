@@ -640,4 +640,3 @@ export class ProjectSession {
     }
   }
 }
-
