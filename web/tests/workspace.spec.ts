@@ -175,6 +175,10 @@ test("öffnet die gefilterte Projektliste über die gemeinsame Navigation", asyn
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(navigation.getByRole("link", { name: "Alle Projekte" })).toBeVisible();
+    const drawer = page.getByRole("dialog", { name: "Arbeitsbereich" });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("Tab");
+    expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     await expect(navigation).toBeHidden();
     await expect(toggle).toBeFocused();

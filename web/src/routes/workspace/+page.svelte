@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import { page } from "$app/state";
   import { MediaQuery } from "svelte/reactivity";
   import "@fontsource-variable/geist/wght.css";
   import "../project.css";
@@ -64,6 +66,16 @@
     }
   }
 
+  function setProject(id: string) {
+    projectChoice = id;
+    requestedProject = id;
+    const url = new URL(page.url);
+    if (id) url.searchParams.set("project", id);
+    else url.searchParams.delete("project");
+    url.hash = "";
+    replaceState(url, page.state);
+  }
+
   async function switchTenant(event: SubmitEvent) {
     event.preventDefault();
     if (pending || tenantChoice === workspace?.tenantId) return;
@@ -71,7 +83,7 @@
     pending = true;
     try {
       await selectTenant(tenantChoice);
-      projectChoice = "";
+      setProject("");
     } catch {
       message = "Der Mandantenwechsel ist fehlgeschlagen. Bitte prüfen Sie den aktiven Mandanten.";
     } finally {
@@ -176,7 +188,7 @@
       {#if project && workspace.projects.length > 1}
         <div class="infra-tenant-toolbar">
           <label for="project">Projekt auswählen</label>
-          <select id="project" name="project" bind:value={projectChoice} disabled={pending}>
+          <select id="project" name="project" value={projectChoice} onchange={(event) => setProject(event.currentTarget.value)} disabled={pending}>
             {#each workspace.projects as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
           </select>
         </div>
