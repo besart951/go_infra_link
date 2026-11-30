@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
+  import BacnetDetails from "./BacnetDetails.svelte";
   import CreateRow from "./CreateRow.svelte";
   import EditorCell from "./EditorCell.svelte";
   import TemplateAssistant from "./TemplateAssistant.svelte";
@@ -19,7 +20,8 @@
   let showSpecs = $state(false);
   let systems = $derived(session.planning.nodes.filter((node) => node.kind === "system"));
   let devices = $derived(session.displayed.filter((row) => row.kind === "device" && (
-    session.page.ids.includes(row.id) || session.has(row) || session.displayed.some((child) => child.parentId === row.id && session.has(child))
+    session.page.ids.includes(row.id) || session.has(row) || session.focusedRow === row.id ||
+      session.displayed.some((child) => child.parentId === row.id && (session.has(child) || session.focusedRow === child.id))
   )));
   let lastPage = $derived(Math.max(0, Math.ceil(session.page.total / pageSize) - 1));
   const statusText = {
@@ -57,15 +59,25 @@
     onSystemChange(id);
   }
 
+  $effect(() => session.persist());
+
   onMount(() => {
     void session.connect();
     return () => { clearTimeout(filterTimer); session.close(); };
   });
 </script>
 
-<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} />
+<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} onpagehide={() => session.persist()} />
 
-<section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title">
+<section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title"
+  onfocusin={(event) => {
+    const target = event.target;
+    session.focusedRow = target instanceof HTMLElement ? target.closest<HTMLElement>("tr[data-row-id]")?.dataset.rowId ?? "" : "";
+  }}
+  onfocusout={(event) => {
+    const target = event.relatedTarget;
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) session.focusedRow = "";
+  }}>
   <div class="editor-heading">
     <h2 id="editor-title">Projekteditor</h2>
     <div class="editor-status" role="status">
@@ -122,9 +134,19 @@
   {#if session.count}
     <div class="editor-drafts workspace-panel" aria-label="Arbeitsentwurf">
       <span>{session.count} {session.count === 1 ? "Zeile mit Entwurf" : "Zeilen mit Entwürfen"}</span>
-      <button type="button" onclick={save} disabled={session.pending || !session.canWrite || session.status !== "live"}>Entwurf speichern</button>
+      <button type="button" onclick={save} disabled={session.pending || !session.canWrite || session.status !== "live" || (session.unavailable > 0 && !session.locked)}>Entwurf speichern</button>
       <button class="secondary" type="button" onclick={() => session.discard()} disabled={session.locked}>Alle Entwürfe verwerfen</button>
     </div>
+    {#if session.unavailable > 0 && session.status === "live"}
+      <div class="editor-drafts workspace-panel" aria-label="Entwürfe ohne Zugriff">
+        <p role="status">
+          {session.unavailable} {session.unavailable === 1 ? "Entwurf ist" : "Entwürfe sind"}
+          durch eine geänderte Projektfreigabe oder gelöschte Zeilen nicht mehr verfügbar.
+        </p>
+        <button type="button" class="secondary" disabled={session.locked}
+          onclick={() => session.discardUnavailable()}>Nicht verfügbare Entwürfe verwerfen</button>
+      </div>
+    {/if}
   {/if}
   <p class="editor-message" role="status">{session.message}</p>
 
@@ -154,7 +176,7 @@
             {#if session.expanded.includes(row.id)}
               {@const page = session.childPages[row.id]}
               {@const children = session.displayed.filter((child) => child.kind === "bacnet" && child.parentId === row.id &&
-                (page?.ids.includes(child.id) || session.has(child)))}
+                (page?.ids.includes(child.id) || session.has(child) || session.focusedRow === child.id))}
               <tr><td colspan={group.length + 1} class="editor-child-slot">
                 <section id={"bacnet-" + row.id} aria-labelledby={"bacnet-title-" + row.id}>
                   <h4 id={"bacnet-title-" + row.id}>BACnet-Objekte · {session.value(row, "designation")}</h4>
@@ -189,6 +211,7 @@
   {/if}
 
   {#snippet actions(row: EditorRow)}
+    {#if row.kind === "bacnet"}<BacnetDetails {session} {row} />{/if}
     {#if session.conflicts(row)}
       <p>Konflikt mit dem Serverstand.</p>
       {#if session.rows.some((item) => item.id === row.id)}
@@ -241,6 +264,8 @@
     </nav>
   {/snippet}
 </section>
+
+
 
 
 

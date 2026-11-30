@@ -144,6 +144,20 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		if c.Notification != "" {
 			return out, access.ErrInput
 		}
+		if old.ID != "" && c.Parent != "" && c.Parent != old.Parent {
+			var incompatible int
+			err = tx.QueryRow(ctx, `SELECT count(*) FROM device_assignments a JOIN editor_rows r
+                ON (r.tenant_id,r.project_id,r.id)=(a.tenant_id,a.project_id,a.device_id)
+                WHERE a.tenant_id=$1 AND a.system_id IS NOT NULL AND r.kind='device'
+                    AND r.fields->>'apparatId'=$2 AND coalesce(r.fields->>'number','')<>''
+                    AND coalesce(r.fields->>'systemPartId','')<>$3`, a.Tenant, old.ID, c.Parent).Scan(&incompatible)
+			if err != nil {
+				return out, err
+			}
+			if incompatible > 0 {
+				return out, InUse{Count: incompatible}
+			}
+		}
 	case "system_part", "alarm_field", "notification_class", "state_text", "unit", "alarm_type":
 		if c.Parent != "" || c.Notification != "" {
 			return out, access.ErrInput
@@ -234,6 +248,11 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
  ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, storage, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
 	if err != nil {
 		return out, err
+	}
+	if c.Parent != "" && (len(old) == 0 || old[0].System != c.Parent) {
+		if err := editor.ValidateApparatNumber(ctx, tx, a.Tenant, c.ID); err != nil {
+			return out, err
+		}
 	}
 	var before any
 	if len(old) > 0 {

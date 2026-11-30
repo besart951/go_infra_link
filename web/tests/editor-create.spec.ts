@@ -117,6 +117,15 @@ test("legt Feldgerät und BACnet-Objekt als gemeinsamen Arbeitsentwurf an", asyn
 
   const table = page.getByRole("table", { name: "BACnet-Objekte · T-17", exact: true });
   await expect(table.getByLabel("Fixtext")).toBeFocused();
+  const detailsButton = table.getByRole("button", { name: "Objektdetails" });
+  await detailsButton.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByRole("region", { name: "Technik" })).toBeVisible();
+  await modal.getByLabel("Beschreibung", { exact: true }).fill("Raum Z01");
+  await expect(modal.getByRole("region", { name: "Alarmbindung und Werte" })).toBeVisible();
+  await modal.getByRole("button", { name: "Zur Tabelle" }).click();
+  await expect(detailsButton).toBeFocused();
+  expect(writes).toBe(0);
   const type = table.getByLabel("Objekttyp");
   await type.focus();
   await type.selectOption("CA");
@@ -139,4 +148,130 @@ test("legt Feldgerät und BACnet-Objekt als gemeinsamen Arbeitsentwurf an", asyn
   await table.getByRole("button", { name: "Zeile zurücksetzen" }).click();
   await expect(number).toHaveValue("0");
   expect(writes).toBe(1);
+});
+
+test("erhält Nutzereingaben über Reload, wiederholt dieselbe Speicherung und verbirgt entzogene Zeilen", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    class ControlledStream extends EventTarget {
+      private readonly reset = () => this.dispatchEvent(new MessageEvent("reset", { data: "{}" }));
+
+      constructor() {
+        super();
+        window.addEventListener("editor-test-reset", this.reset);
+        setTimeout(
+          () =>
+            this.dispatchEvent(
+              new MessageEvent("presence", {
+                data: JSON.stringify({ count: 1, canWrite: true }),
+              }),
+            ),
+          5,
+        );
+      }
+
+      close() {
+        window.removeEventListener("editor-test-reset", this.reset);
+      }
+    }
+    Object.defineProperty(window, "EventSource", { value: ControlledStream });
+  });
+  await page.route("**/api/workspace", (route) =>
+    route.fulfill({
+      json: {
+        email: "planung@example.test",
+        tenantId: "kunde",
+        tenants: [{ id: "kunde", name: "Planung" }],
+        projectId: "draft-test",
+        projects: [{ id: "draft-test", name: "Neubau", role: "owner", canWrite: true }],
+      },
+    }),
+  );
+  await page.route("**/api/projects/draft-test/planning", (route) =>
+    route.fulfill({
+      json: { nodes: [], assignments: [], catalog: [], templates: [] },
+    }),
+  );
+  const scope = "a".repeat(64);
+  const row: EditorRow = {
+    id: "00000000-0000-4000-8000-000000000091",
+    kind: "device",
+    parentId: "",
+    revision: 1,
+    values: { designation: "K-19", name: "Serverwert vor Entzug" },
+  };
+  let visible = true;
+  let requestBody: unknown;
+  let writes = 0;
+  await page.route("**/api/projects/draft-test/editor/devices?*", (route) =>
+    route.fulfill({
+      json: {
+        rows: visible ? [row] : [],
+        total: Number(visible),
+        canWrite: true,
+        cursor: writes,
+        draftScope: scope,
+      },
+    }),
+  );
+  await page.route("**/api/projects/draft-test/editor/drafts?*", (route) =>
+    route.fulfill({ json: visible ? [row] : [] }),
+  );
+  await page.route("**/api/projects/draft-test/edits/batch", async (route) => {
+    writes++;
+    const sent = route.request().postDataJSON();
+    if (writes === 1) {
+      requestBody = sent;
+      row.revision++;
+      row.values.name = "Meine Korrektur";
+      await route.abort("connectionfailed");
+    } else {
+      expect(sent).toEqual(requestBody);
+      await route.fulfill({ json: { changes: [] } });
+    }
+  });
+  await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 204 }));
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  const save = page.getByRole("button", { name: "Entwurf speichern", exact: true });
+  const savedDraft = () =>
+    page.evaluate(
+      (actorScope) => sessionStorage.getItem("infralink-editor-draft-v1:" + actorScope),
+      scope,
+    );
+
+  await page.goto("/workspace");
+  await expect(name).toHaveValue("Serverwert vor Entzug");
+  await name.fill("Meine Korrektur");
+  await expect.poll(savedDraft).toContain("Meine Korrektur");
+  expect(await savedDraft()).not.toContain("Serverwert vor Entzug");
+  expect(await savedDraft()).not.toContain("K-19");
+  await page.reload();
+  await expect(name).toHaveValue("Meine Korrektur");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText(/Speicherung unbestätigt/)).toBeVisible();
+  await page.reload();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
+  expect(writes).toBe(2);
+  await expect.poll(savedDraft).toBeNull();
+
+  await name.fill("Entwurf im entzogenen Gerät");
+  await expect.poll(savedDraft).toContain("Entwurf im entzogenen Gerät");
+  visible = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("editor-test-reset")));
+  await expect(page.getByRole("region", { name: "Feldgeräte", exact: true })).toHaveCount(0);
+  await expect(name).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Nicht verfügbare Entwürfe verwerfen" }),
+  ).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  const logout = page.getByRole("button", { name: "Abmelden", exact: true });
+  if (!(await logout.isVisible()))
+    await page.getByRole("button", { name: "Navigation umschalten" }).click();
+  await logout.click();
+  await expect.poll(savedDraft).toBeNull();
 });

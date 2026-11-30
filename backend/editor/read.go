@@ -2,6 +2,8 @@ package editor
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,8 +18,9 @@ const editorRetainLimit = 40
 
 type rowPage struct {
 	Snapshot
-	Total      int   `json:"total"`
-	References []Row `json:"references,omitempty"`
+	Total      int    `json:"total"`
+	References []Row  `json:"references,omitempty"`
+	DraftScope string `json:"draftScope,omitempty"`
 }
 
 func (s Store) readDevicePage(ctx context.Context, token, project, device, system, query string, offset int, full bool) (rowPage, error) {
@@ -32,6 +35,10 @@ func (s Store) readDevicePage(ctx context.Context, token, project, device, syste
 			return err
 		}
 		out.CanWrite = a.CanWrite
+		if device == "" {
+			scope := sha256.Sum256([]byte(a.Person + "/" + a.Tenant + "/" + a.Project))
+			out.DraftScope = hex.EncodeToString(scope[:])
+		}
 		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2", a.Tenant, a.Project).Scan(&out.Cursor); err != nil {
 			return err
 		}
@@ -150,5 +157,3 @@ func (s Store) readEditorRoutes(mux *http.ServeMux, identity *auth.App) {
 		auth.JSON(w, 200, out)
 	})
 }
-
-

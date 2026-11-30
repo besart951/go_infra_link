@@ -1,3 +1,5 @@
+import { clearEditorDraftStorage } from "$lib/editor/draft-storage";
+
 export type Tenant = { id: string; name: string };
 export type Role = "owner" | "editor" | "reader";
 export type Project = { id: string; name: string; role: Role; canWrite: boolean };
@@ -50,7 +52,12 @@ export async function selectTenant(tenantId: string) {
 }
 
 export async function logout() {
-  await request("/api/auth/logout", {});
+  try {
+    await request("/api/auth/logout", {});
+  } catch (error) {
+    if (!(error instanceof WorkspaceError) || error.status !== 401) throw error;
+  }
+  clearEditorDraftStorage();
 }
 
 export async function createInvitation(

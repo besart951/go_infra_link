@@ -10,8 +10,10 @@ Presence counts distinct authorized people currently connected to the project. A
 
 ## Reviewing and saving changes
 
-An edit creates a local draft. Enter or leaving a cell keeps the value in the draft. The save action submits the reviewed rows, BACnet deletions and new items in one transaction. Each existing row carries its expected revision. A validation error, a stale revision or a duplicate device-local software address rejects the batch. Compare the conflicting value before choosing whether to keep the draft or the server value. Drafts live in the current browser tab. Navigation warns about unsaved changes.
+An edit creates a local draft. Enter or leaving a cell keeps the value in the draft. The save action submits the reviewed rows, BACnet deletions and new items in one transaction. Each existing row carries its expected revision. A validation error, a stale revision or a duplicate device-local software address rejects the batch. Compare the conflicting value before choosing whether to keep the draft or the server value. The current tab retains the edited values, base revisions and an unacknowledged operation across reloads. A fresh access check gates recovery. When a device becomes inaccessible its previous server values disappear. Signing out clears the tab’s drafts.
 
 The device list loads in pages of 100. Opening a device loads its detailed fields, BACnet objects and referenced labels. A system link opens the devices assigned to that system in the current project. Shared equipment has one stored value and revision across its permitted projects. Link changes request a new snapshot wherever the visible equipment changes.
 
 Device templates preserve references between their BACnet children, including forward links. Each application creates independent object IDs. Project catalogue entries define typed alarm values, state texts and notification classes.
+
+An apparat number occupies a slot within its SPS system, system part and device type. Numbered devices in a system need a valid part and type combination. An unassigned device can retain its number until it is moved into a system. A batch can swap numbers in one transaction. The editor assigns a newly drafted device to the active system when there is one. Reusable templates leave the apparat number open so that the target device can receive its own number.

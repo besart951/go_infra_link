@@ -1,3 +1,4 @@
+import { editorDraftGeneration, readEditorDraft, writeEditorDraft } from "./draft-storage";
 import type { Planning, Template } from "$lib/planning/session.svelte";
 import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
 
@@ -10,19 +11,36 @@ type Snapshot = {
   canWrite: boolean;
   total: number;
   references?: EditorRow[];
+  draftScope?: string;
 };
 type View = { system: string; query: string; page: number };
 type RowPage = { page: number; total: number; ids: string[] };
 const pageSize = 100;
 const retainLimit = 40;
 type Change = { cursor: number; row: EditorRow };
-type LocalDraft = { base: EditorRow; values: Values; delete: boolean };
-type NewDraft = { draftId: string; kind: Kind; parentId: string; values: Values };
+type LocalDraft = {
+  base: { revision: number; values: Values | null };
+  values: Values;
+  delete: boolean;
+};
+type NewDraft = {
+  draftId: string;
+  kind: Kind;
+  parentId: string;
+  values: Values;
+  systemId?: string;
+};
 type Batch = {
   operationId: string;
   rows: { id: string; expectedRevision: number; values: Values; delete: boolean }[];
   creates: NewDraft[];
 };
+type StoredEditorDraft = {
+  rows: Batch["rows"];
+  creates: Batch["creates"];
+  attempt: Batch | null;
+};
+
 type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
 
 export class ProjectSession {
@@ -50,10 +68,15 @@ export class ProjectSession {
   private attempt = $state.raw<Batch | null>(null);
   private serverConflict = $state("");
   conflictId = $derived(
-    this.serverConflict ||
-      Object.values(this.drafts).find((draft) => this.conflicts(draft.base))?.base.id ||
-      "",
+    this.serverConflict || this.rows.find((row) => this.conflicts(row))?.id || "",
   );
+  unavailable = $derived(
+    Object.keys(this.drafts).filter((id) => !this.rows.some((row) => row.id === id)).length +
+      this.creates.filter((item) => !this.canPlace(item)).length,
+  );
+  private storageScope = "";
+  private storageGeneration = editorDraftGeneration();
+  private storageReady = $state(false);
   error = $state<{ rowId: string; field: string; message: string } | null>(null);
   pending = $state(false);
   message = $state("");
@@ -61,17 +84,17 @@ export class ProjectSession {
   locked = $derived(this.pending || !!this.attempt);
   displayed = $derived([
     ...this.rows,
-    ...Object.values(this.drafts)
-      .filter((draft) => !this.rows.some((row) => row.id === draft.base.id))
-      .map((draft) => draft.base),
-    ...this.creates.map((item): EditorRow => ({
-      id: item.draftId,
-      kind: item.kind,
-      parentId: item.parentId,
-      revision: 0,
-      values: item.values,
-    })),
+    ...this.creates
+      .filter((item) => this.canPlace(item))
+      .map((item): EditorRow => ({
+        id: item.draftId,
+        kind: item.kind,
+        parentId: item.parentId,
+        revision: 0,
+        values: item.values,
+      })),
   ]);
+  focusedRow = $state("");
   presence = $state(0);
   status = $state<"loading" | "connecting" | "live" | "offline" | "denied">("loading");
   private cursor: number | null = null;
@@ -93,6 +116,7 @@ export class ProjectSession {
   }
 
   close() {
+    this.persist();
     this.life.abort();
     this.generation++;
     this.stream?.close();
@@ -117,6 +141,7 @@ export class ProjectSession {
         if (!response.ok) throw new Error("snapshot_unavailable");
         const data: Snapshot = await response.json();
         if (generation !== this.generation) return;
+        this.restoreLocalDraft(data.draftScope);
         if (data.total > 0 && !data.rows.length && this.view.page > 0) {
           this.view = { ...this.view, page: Math.floor((data.total - 1) / pageSize) };
           return this.connect(true);
@@ -124,6 +149,7 @@ export class ProjectSession {
         const draftIDs = [
           ...new Set([
             ...Object.keys(this.drafts),
+            ...(this.focusedRow && !this.focusedRow.startsWith("draft-") ? [this.focusedRow] : []),
             ...this.creates
               .map((item) => item.parentId)
               .filter((id) => id && !id.startsWith("draft-")),
@@ -133,7 +159,7 @@ export class ProjectSession {
         if (generation !== this.generation) return;
         const latestIDs = data.rows.map((row) => row.id);
         const orderedIDs =
-          this.count && this.view.page === this.page.page
+          (this.count || this.focusedRow) && this.view.page === this.page.page
             ? [
                 ...this.page.ids.filter((id) => latestIDs.includes(id)),
                 ...latestIDs.filter((id) => !this.page.ids.includes(id)),
@@ -153,6 +179,7 @@ export class ProjectSession {
         }
         this.rows = [...refreshRows.values()];
         this.detailsReady = this.includeDetails;
+        this.storageReady = !!this.storageScope;
         this.page = { page: this.view.page, total: data.total, ids: orderedIDs };
         const previousChildPages = this.childPages;
         for (const controller of this.childRequests.values()) controller.abort();
@@ -186,7 +213,7 @@ export class ProjectSession {
         const deleted = row.values["@deleted"] === "true";
         if (
           (row.kind === "device" && ((!known && row.revision === 1) || deleted)) ||
-          (this.view.query && (deleted || !known))
+          !!this.view.query
         ) {
           clearTimeout(this.liveRefresh);
           this.liveRefresh = setTimeout(() => void this.connect(true), 200);
@@ -240,6 +267,8 @@ export class ProjectSession {
   }
 
   private deny() {
+    this.persist();
+    this.storageReady = false;
     if (this.cursor !== null) void this.onAccessChange();
     this.rows = [];
     this.page = { page: 0, total: 0, ids: [] };
@@ -422,9 +451,10 @@ export class ProjectSession {
       this.serverConflict === row.id ||
       (latest.revision !== draft.base.revision &&
         (draft.delete ||
+          draft.base.values === null ||
           Object.entries(draft.values).some(([field, value]) => {
             const key = field as Field;
-            return latest.values[key] !== draft.base.values[key] && latest.values[key] !== value;
+            return latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value;
           })))
     );
   }
@@ -456,7 +486,11 @@ export class ProjectSession {
   add(kind: Kind, parentId: string, values: Values) {
     if (!this.canWrite || this.locked) return "";
     const draftId = "draft-" + crypto.randomUUID();
-    this.creates = [...this.creates, { draftId, kind, parentId, values }];
+    const systemId = kind === "device" && this.view.system !== "unassigned" ? this.view.system : "";
+    this.creates = [
+      ...this.creates,
+      { draftId, kind, parentId, values, ...(systemId && { systemId }) },
+    ];
     this.message = "";
     return draftId;
   }
@@ -535,7 +569,9 @@ export class ProjectSession {
 
   addTemplateDraft(body: TemplateBody, designation: string) {
     if (!this.canWrite || this.locked) return;
-    const parentId = this.add("device", "", { ...body.device, designation });
+    const values = { ...body.device, designation };
+    delete values.number;
+    const parentId = this.add("device", "", values);
     const ids = body.children.map(() => "draft-" + crypto.randomUUID());
     const mapping = new Map(body.childIds?.map((id, index) => [id, ids[index]]));
     this.creates = [
@@ -551,7 +587,97 @@ export class ProjectSession {
     return parentId;
   }
 
+  private canPlace(item: NewDraft) {
+    return (
+      !item.parentId ||
+      this.rows.some((row) => row.id === item.parentId) ||
+      this.creates.some((parent) => parent.draftId === item.parentId && parent.kind === "device")
+    );
+  }
+
+  private restoreLocalDraft(scope: string | undefined) {
+    if (!scope || !/^[a-f0-9]{64}$/.test(scope) || scope === this.storageScope) return;
+    this.storageReady = false;
+    this.storageScope = scope;
+    const saved = readEditorDraft(scope) as Partial<StoredEditorDraft> | null;
+    this.drafts = {};
+    this.creates = [];
+    this.attempt = null;
+    this.serverConflict = "";
+    if (Array.isArray(saved?.rows)) {
+      this.drafts = Object.fromEntries(
+        saved.rows
+          .filter(
+            (row) =>
+              row &&
+              typeof row.id === "string" &&
+              Number.isSafeInteger(row.expectedRevision) &&
+              row.values &&
+              typeof row.values === "object" &&
+              typeof row.delete === "boolean",
+          )
+          .map(({ id, expectedRevision, values, delete: remove }) => [
+            id,
+            {
+              base: { revision: expectedRevision, values: null },
+              values,
+              delete: remove,
+            },
+          ]),
+      );
+    }
+    if (Array.isArray(saved?.creates)) {
+      this.creates = saved.creates.filter(
+        (row) =>
+          row &&
+          typeof row.draftId === "string" &&
+          typeof row.parentId === "string" &&
+          (row.kind === "device" || row.kind === "bacnet") &&
+          row.values &&
+          typeof row.values === "object",
+      );
+    }
+    const attempt = saved?.attempt;
+    if (
+      attempt &&
+      typeof attempt.operationId === "string" &&
+      Array.isArray(attempt.rows) &&
+      Array.isArray(attempt.creates)
+    )
+      this.attempt = attempt;
+  }
+
+  persist() {
+    if (!this.storageReady || this.storageGeneration !== editorDraftGeneration()) return;
+    const rows = Object.entries(this.drafts).map(([id, draft]) => ({
+      id,
+      expectedRevision: draft.base.revision,
+      values: draft.values,
+      delete: draft.delete,
+    }));
+    const creates = this.creates;
+    const attempt = this.attempt;
+    writeEditorDraft(
+      this.storageScope,
+      rows.length || creates.length || attempt ? { rows, creates, attempt } : null,
+    );
+  }
+
+  discardUnavailable() {
+    if (this.locked) return;
+    this.drafts = Object.fromEntries(
+      Object.entries(this.drafts).filter(([id]) => this.rows.some((row) => row.id === id)),
+    );
+    this.creates = this.creates.filter((item) => this.canPlace(item));
+    this.message = "";
+    this.serverConflict = "";
+  }
+
   private payload(): Batch | null {
+    if (this.unavailable) {
+      this.message = "Entwürfe ohne aktuellen Zugriff können nicht gespeichert werden.";
+      return null;
+    }
     const rows: Batch["rows"] = [];
     for (const [id, draft] of Object.entries(this.drafts)) {
       const latest = this.rows.find((row) => row.id === id);
@@ -589,6 +715,7 @@ export class ProjectSession {
     this.error = null;
     this.attempt ??= this.payload();
     if (!this.attempt) return;
+    this.persist();
     this.pending = true;
     this.message = "Wird gespeichert …";
     try {
