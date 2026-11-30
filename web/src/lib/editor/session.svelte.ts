@@ -533,6 +533,16 @@ export class ProjectSession {
     return this.addTemplateDraft((await response.json()) as TemplateBody, designation);
   }
 
+  async readProfileTemplate(profile: string, template: string, version: string) {
+    const path = [profile, "templates", template, version].map(encodeURIComponent).join("/");
+    const response = await fetch(this.path + "/profiles/" + path, {
+      cache: "no-store",
+      signal: this.life.signal,
+    });
+    if (!response.ok) throw new Error("template_unavailable");
+    return response.json() as Promise<TemplateBody & { name: string; revision: number }>;
+  }
+
   addTemplateDraft(body: TemplateBody, designation: string) {
     if (!this.canWrite || this.locked) return;
     const parentId = this.add("device", "", { ...body.device, designation });
