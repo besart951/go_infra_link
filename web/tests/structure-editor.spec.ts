@@ -41,6 +41,8 @@ test("öffnet die BACnet-Objekte aus der Anlagenstruktur und trennt nicht zugeor
   await create.getByLabel("Name", { exact: true }).fill("Zuluftfühler");
   await create.getByRole("button", { name: "Feldgerät als Entwurf hinzufügen" }).click();
   await page.getByRole("button", { name: "Entwurf speichern", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Entwurf speichern", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Live verbunden", { exact: true })).toBeVisible();
   await expect(devices.getByRole("textbox", { name: "Kennzeichen" })).toHaveCount(2);
   await expect(
     devices

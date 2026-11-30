@@ -6,21 +6,23 @@
   import EditorCell from "./EditorCell.svelte";
   import TemplateAssistant from "./TemplateAssistant.svelte";
   import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
-  import { ProjectSession } from "./session.svelte";
+  import { ProjectSession, type EditorLink } from "./session.svelte";
   import "./editor.css";
 
-  let { projectId, system, initialSearch, onSystemChange, onAccessChange }: {
-    projectId: string; system: string; initialSearch: string; onSystemChange: (id: string) => void; onAccessChange: () => Promise<void>;
+  let { projectId, system, initialSearch, link, onSystemChange, onAccessChange }: {
+    projectId: string; system: string; initialSearch: string; link: EditorLink | null; onSystemChange: (id: string) => void; onAccessChange: () => Promise<void>;
   } = $props();
-  const session = untrack(() => new ProjectSession(projectId, system, initialSearch.trim(), onAccessChange));
+  const session = untrack(() => new ProjectSession(projectId, system, initialSearch.trim(), onAccessChange, link));
   const pageSize = 100;
   let filter = $state(untrack(() => initialSearch.trim()));
   let filterTimer: ReturnType<typeof setTimeout>;
   let showDetails = $state(false);
   let showSpecs = $state(false);
+  let linkRevealed = false;
   let systems = $derived(session.planning.nodes.filter((node) => node.kind === "system"));
   let devices = $derived(session.displayed.filter((row) => row.kind === "device" && (
     session.page.ids.includes(row.id) || session.has(row) || session.focusedRow === row.id ||
+      (session.linkedRow && session.linked?.deviceId === row.id) ||
       session.displayed.some((child) => child.parentId === row.id && (session.has(child) || session.focusedRow === child.id))
   )));
   let lastPage = $derived(Math.max(0, Math.ceil(session.page.total / pageSize) - 1));
@@ -59,7 +61,28 @@
     onSystemChange(id);
   }
 
+  async function reveal(row: EditorRow, field: string) {
+    if (detailColumns[row.kind].some((item) => item.field === field)) showDetails = true;
+    if (row.kind === "device" && specifications.some((item) => item.field === field)) showSpecs = true;
+    if (row.kind === "device" && (showDetails || showSpecs)) await session.loadDeviceDetails();
+    if (row.kind === "bacnet" && !session.expanded.includes(row.parentId)) await session.toggleChildren(row.parentId);
+    await tick();
+    if (session.linkedRow?.id !== row.id) return;
+    const column = fields(row.kind).find((item) => item.field === field) ?? columns[row.kind][0];
+    const cell = document.getElementById("cell-" + row.id + "-" + column.field);
+    const fallback = document.getElementById("editor-row-" + row.id);
+    const focus = cell ?? fallback;
+    focus?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    focus?.focus({ preventScroll: true });
+  }
+
   $effect(() => session.persist());
+  $effect(() => {
+    const row = session.linkedRow;
+    if (!row || linkRevealed) return;
+    linkRevealed = true;
+    void reveal(row, session.linked?.field ?? "");
+  });
 
   onMount(() => {
     void session.connect();
@@ -149,6 +172,9 @@
     {/if}
   {/if}
   <p class="editor-message" role="status">{session.message}</p>
+  {#if session.linked && !session.linkedRow && session.status === "live"}
+    <p role="status">Der verlinkte Datensatz ist in diesem Projekt nicht verfügbar.</p>
+  {/if}
 
   {#if devices.length}
     {@const group = fields("device")}
@@ -162,7 +188,7 @@
         </tr></thead>
         <tbody>
           {#each devices as row (row.id)}
-            <tr data-row-id={row.id} class:row-draft={session.has(row)}>
+            <tr id={"editor-row-" + row.id} data-row-id={row.id} tabindex="-1" class:row-draft={session.has(row)}>
               {#each group as column (column.field)}
                 <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
               {/each}
@@ -176,7 +202,7 @@
             {#if session.expanded.includes(row.id)}
               {@const page = session.childPages[row.id]}
               {@const children = session.displayed.filter((child) => child.kind === "bacnet" && child.parentId === row.id &&
-                (page?.ids.includes(child.id) || session.has(child) || session.focusedRow === child.id))}
+                (page?.ids.includes(child.id) || session.has(child) || session.focusedRow === child.id || session.linkedRow?.id === child.id))}
               <tr><td colspan={group.length + 1} class="editor-child-slot">
                 <section id={"bacnet-" + row.id} aria-labelledby={"bacnet-title-" + row.id}>
                   <h4 id={"bacnet-title-" + row.id}>BACnet-Objekte · {session.value(row, "designation")}</h4>
@@ -244,7 +270,7 @@
         </tr></thead>
         <tbody>
           {#each rows as row (row.id)}
-            <tr data-row-id={row.id} class:row-draft={session.has(row)} class:row-deleted={session.deleted(row)}>
+            <tr id={"editor-row-" + row.id} data-row-id={row.id} tabindex="-1" class:row-draft={session.has(row)} class:row-deleted={session.deleted(row)}>
               {#each group as column (column.field)}
                 <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
               {/each}
@@ -264,10 +290,3 @@
     </nav>
   {/snippet}
 </section>
-
-
-
-
-
-
-

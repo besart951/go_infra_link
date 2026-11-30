@@ -16,7 +16,9 @@ test("prüft GA-Profile, exportiert die Datenpunktliste und speichert eine Vorla
   await expect(page.getByText("2 Feldgeräte · 2 Datenpunkte · 2 Befunde")).toBeVisible();
   await page.locator(".ga-finding-group summary").filter({ hasText: "Anlagenzuordnung" }).click();
   const finding = page.getByRole("link", { name: /Datensatz öffnen für V01/ });
-  await expect(finding).toHaveAttribute("href", /system=unassigned&suche=V01/);
+  await expect(finding).toHaveAttribute("href", /system=unassigned&geraet=[0-9a-f-]{36}/);
+  const findingURL = new URL((await finding.getAttribute("href")) ?? "", page.url());
+  const findingDevice = findingURL.searchParams.get("geraet");
 
   const list = page.getByRole("table", { name: "Demo-Heizung" });
   await expect(list.getByText("Raumtemperatur", { exact: true }).first()).toBeVisible();
@@ -32,11 +34,9 @@ test("prüft GA-Profile, exportiert die Datenpunktliste und speichert eine Vorla
   );
 
   await finding.click();
-  await expect(page.getByRole("searchbox", { name: "Feldgeräte und BACnet suchen" })).toHaveValue(
-    "V01",
-  );
-  const results = page.getByRole("table", { name: "Feldgeräte", exact: true });
-  await expect(results.getByRole("textbox", { name: "Kennzeichen" })).toHaveValue("V01");
+  const target = page.locator("#cell-" + findingDevice + "-designation");
+  await expect(target).toHaveValue("V01");
+  await expect(target).toBeFocused();
   await page.goBack();
 
   await page.getByLabel("Profilversion").selectOption("kbob-bacnet-2021-v1");

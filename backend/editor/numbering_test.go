@@ -33,9 +33,10 @@ func TestApparatNumberScopeAndAtomicSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var system, controller, systemType string
+	var systemRevision int64
 	for _, item := range state.Nodes {
 		if item.Kind == "system" {
-			system, controller, systemType = item.ID, item.Parent, item.SystemType
+			system, controller, systemType, systemRevision = item.ID, item.Parent, item.SystemType, item.Revision
 			break
 		}
 	}
@@ -124,6 +125,44 @@ func TestApparatNumberScopeAndAtomicSwap(t *testing.T) {
 		if (row.ID == first.Row.ID && row.Values["number"] != "2") || (row.ID == second.Row.ID && row.Values["number"] != "1") {
 			t.Fatal("invalid batch partially committed")
 		}
+	}
+
+	peer, err := plan.Change(ctx, owner, project, planning.Change{Action: "project.create", Name: "Gemeinsame Anlage", Operation: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = plan.Change(ctx, owner, project, planning.Change{Action: "node.link", ID: system, Project: peer.ID, Revision: systemRevision, Operation: rand.Text()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Create(ctx, owner, peer.ID, input(values("Fremdes Projekt", "2", part), system)); err == nil {
+		t.Fatal("peer project occupied the same canonical slot")
+	}
+	invalid(err, "number")
+
+	results := make(chan error, 2)
+	requests := []struct {
+		project string
+		input   editor.NewRow
+	}{
+		{project, input(values("Parallel A", "7", part), system)},
+		{peer.ID, input(values("Parallel B", "7", part), system)},
+	}
+	for _, request := range requests {
+		go func() {
+			_, err := store.Create(ctx, owner, request.project, request.input)
+			results <- err
+		}()
+	}
+	successes := 0
+	for range requests {
+		if err := <-results; err != nil {
+			invalid(err, "number")
+		} else {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("numbering lock allowed %d successful creates", successes)
 	}
 
 	// Historical zero padding still occupies its canonical slot. An unrelated

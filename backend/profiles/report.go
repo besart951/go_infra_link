@@ -37,12 +37,13 @@ type Report struct {
 	Points   int       `json:"points"`
 }
 type Finding struct {
-	Rule        string `json:"rule"`
-	Target      string `json:"target"`
-	Detail      string `json:"detail"`
-	NodeID      string `json:"nodeId,omitempty"`
-	SystemID    string `json:"systemId,omitempty"`
-	Designation string `json:"designation,omitempty"`
+	Rule     string `json:"rule"`
+	Target   string `json:"target"`
+	Detail   string `json:"detail"`
+	NodeID   string `json:"nodeId,omitempty"`
+	SystemID string `json:"systemId,omitempty"`
+	DeviceID string `json:"deviceId,omitempty"`
+	PointID  string `json:"pointId,omitempty"`
 }
 type Group struct {
 	ID     string  `json:"id"`
@@ -211,7 +212,7 @@ func (r *Report) evaluate(data data) {
 		designation := device.fields["designation"]
 		name := device.fields["name"]
 		targets := data.points[device.id]
-		base := Finding{Target: designation + " · " + name, Designation: designation, SystemID: group.ID}
+		base := Finding{Target: designation + " · " + name, DeviceID: device.id, SystemID: group.ID}
 		if r.Profile.ID == ETH {
 			if group.ID == "unassigned" {
 				r.add(base, "device-system", "Feldgerät einer Anlage zuordnen.")
@@ -228,6 +229,7 @@ func (r *Report) evaluate(data data) {
 			group.Points = append(group.Points, point)
 			r.Points++
 			location := base
+			location.PointID = point.ID
 			location.Target = strings.Join([]string{designation, point.Text, point.SoftwareType + " " + point.SoftwareNumber}, " · ")
 			if r.Profile.ID == ETH {
 				physicalOutput = physicalOutput || types == "AO" || types == "DO"
