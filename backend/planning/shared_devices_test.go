@@ -175,7 +175,7 @@ func TestSharedAssignmentInvalidatesOwnProjectAndMasksPrivateSystemHistory(t *te
 			mutate(source, Change{Action: "node.link", ID: original, Project: target, Revision: node.Revision})
 		}
 	}
-	building := mutate(target, Change{Action: "node.create", Kind: "building", Name: "Privates Gebäude"}).ID
+	building := mutate(target, Change{Action: "node.create", Kind: "building", Name: "Privates Gebäude", Details: &StructureDetails{Code: "PRIV", BuildingGroup: 1}}).ID
 	cabinet := mutate(target, Change{Action: "node.create", Kind: "cabinet", Name: "Privater Schrank", Parent: building}).ID
 	controller := mutate(target, Change{Action: "node.create", Kind: "controller", Name: "Private Steuerung", Parent: cabinet}).ID
 	private := mutate(target, Change{Action: "node.create", Kind: "system", Name: "Privates System", Parent: controller, SystemType: state.Catalog[0].ID, Details: &StructureDetails{}}).ID
