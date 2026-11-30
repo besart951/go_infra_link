@@ -5,10 +5,12 @@ export const nodeLabels = {
   building: "Gebäude",
   cabinet: "Schaltschrank",
   controller: "Steuerung",
-  system: "Anlage",
+  system: "SPS-System",
 };
 export const entryLabels = {
   system_part: "Anlagenteil",
+  system_type: "Systemtyp",
+  state_text: "Zustandstext",
   device_type: "Feldgerätetyp",
   alarm_field: "Alarmfeld",
   alarm_definition: "Alarmdefinition",
@@ -16,6 +18,18 @@ export const entryLabels = {
 };
 export type NodeKind = keyof typeof nodeLabels;
 export type EntryKind = keyof typeof entryLabels;
+export type StructureDetails = {
+  code?: string;
+  buildingGroup?: number;
+  number?: string;
+  gaDevice?: string;
+  description?: string;
+  location?: string;
+  subnet?: string;
+  gateway?: string;
+  vlan?: string;
+  documentName?: string;
+};
 export type Facility = {
   id: string;
   parentId: string;
@@ -24,6 +38,8 @@ export type Facility = {
   address: string;
   revision: number;
   direct: boolean;
+  details?: StructureDetails;
+  systemTypeId: string;
 };
 export type Entry = {
   id: string;
@@ -31,6 +47,9 @@ export type Entry = {
   kind: EntryKind;
   name: string;
   notificationId: string;
+  code: string;
+  numberMin: number;
+  numberMax: number;
   revision: number;
 };
 export type Assignment = {
@@ -65,6 +84,7 @@ class PlanningError extends Error {
     readonly status: number,
     readonly code: string,
     readonly count: number,
+    readonly field?: string,
   ) {
     super("planning_request_failed");
   }
@@ -79,7 +99,7 @@ async function request<T>(path: string, payload?: object): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new PlanningError(response.status, body.code, body.count);
+    throw new PlanningError(response.status, body.code, body.count, body.field);
   }
   return response.json();
 }
@@ -100,6 +120,7 @@ export class PlanningSession {
   phase = $state<"loading" | "ready" | "denied" | "error">("loading");
   busy = $state(false);
   message = $state("");
+  invalidField = $state("");
   private path: string;
   private readonly unconfirmed = new Map<string, string>();
   constructor(readonly id: string) {
@@ -135,6 +156,7 @@ export class PlanningSession {
     if (this.busy || !this.canWrite) return null;
     this.busy = true;
     this.message = "";
+    this.invalidField = "";
     const key = route + "/" + JSON.stringify(payload);
     const operationId =
       this.unconfirmed.get(key) ??
@@ -150,6 +172,7 @@ export class PlanningSession {
       return result;
     } catch (error) {
       if (error instanceof PlanningError) {
+        this.invalidField = error.field ?? "";
         if (error.status < 500) this.unconfirmed.delete(key);
         if (error.code === "in_use" || error.code === "referenced") {
           this.message = error.count
@@ -162,6 +185,8 @@ export class PlanningSession {
         } else if (error.status === 403 || error.status === 401) {
           this.message = "Für diese Änderung fehlt die Berechtigung.";
           await this.load();
+        } else if (error.code === "invalid_value" && error.field) {
+          this.message = "Prüfen Sie das markierte Feld.";
         } else if (error.status === 422 || error.status === 400) {
           this.message =
             "Die Änderung ist ungültig. Prüfen Sie Name, übergeordneten Eintrag und Zuordnungen.";

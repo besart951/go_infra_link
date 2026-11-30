@@ -80,7 +80,7 @@ func (s Store) Restore(ctx context.Context, token, project string, c Restoration
 			if kind != "facility" {
 				return Result{}, access.ErrInput
 			}
-			restored, err := nodeChange(ctx, tx, token, a, Change{Action: "node.restore", ID: node.ID, Kind: node.Kind, Name: node.Name, Address: node.Address, Parent: node.Parent, Revision: c.Revision})
+			restored, err := nodeChange(ctx, tx, token, a, Change{Action: "node.restore", ID: node.ID, Kind: node.Kind, Name: node.Name, Address: node.Address, Parent: node.Parent, Revision: c.Revision, Details: node.Details, SystemType: node.SystemType})
 			if err != nil {
 				return restored, err
 			}

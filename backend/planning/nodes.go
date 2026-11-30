@@ -10,7 +10,7 @@ var parentKind = map[string]string{"building": "", "cabinet": "building", "contr
 
 func getNode(ctx context.Context, tx pgx.Tx, a access.Actor, id string) (Node, error) {
 	var n Node
-	err := tx.QueryRow(ctx, "SELECT "+nodeFields+" FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, id).Scan(&n.ID, &n.Parent, &n.Kind, &n.Name, &n.Address, &n.Revision, &n.Direct)
+	err := tx.QueryRow(ctx, "SELECT "+nodeFields+" FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, id).Scan(&n.ID, &n.Parent, &n.Kind, &n.Name, &n.Address, &n.Revision, &n.Direct, &n.Details, &n.SystemType)
 	return n, notFound(err)
 }
 
@@ -122,9 +122,15 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 	if old.ID != "" {
 		kind = old.Kind
 	}
+	if c.Details == nil && c.Action != "node.restore" {
+		c.Details, c.SystemType = old.Details, old.SystemType
+	}
 	required, ok := parentKind[kind]
-	if !ok || !textOK(c.Name) || !addressOK(c.Address) || (kind != "controller" && c.Address != "") {
+	if !ok || !textOK(c.Name) || (kind != "controller" && c.Address != "") {
 		return result, access.ErrInput
+	}
+	if !addressOK(c.Address) {
+		return result, invalidStructure("address")
 	}
 	if required == "" {
 		if c.Parent != "" {
@@ -142,8 +148,11 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 			return result, err
 		}
 	}
+	if err = prepareStructure(ctx, tx, a.Tenant, kind, old.ID, &c); err != nil {
+		return result, err
+	}
 	if old.ID == "" {
-		err = tx.QueryRow(ctx, "INSERT INTO facility_nodes(tenant_id,parent_id,kind,name,address) VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5) RETURNING id::text,revision", a.Tenant, c.Parent, kind, c.Name, c.Address).Scan(&result.ID, &result.Revision)
+		err = tx.QueryRow(ctx, "INSERT INTO facility_nodes(tenant_id,parent_id,kind,name,address,details,system_type_id) VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5,coalesce($6::jsonb,'{}'),NULLIF($7,'')::uuid) RETURNING id::text,revision", a.Tenant, c.Parent, kind, c.Name, c.Address, structureJSON(c.Details), c.SystemType).Scan(&result.ID, &result.Revision)
 		if err != nil {
 			return result, err
 		}
@@ -151,7 +160,7 @@ func nodeChangeKey(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, c
 			_, err = tx.Exec(ctx, "INSERT INTO facility_links VALUES($1,$2,$3)", a.Tenant, a.Project, result.ID)
 		}
 	} else {
-		err = tx.QueryRow(ctx, "UPDATE facility_nodes SET parent_id=NULLIF($3,'')::uuid,name=$4,address=$5,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, old.ID, c.Parent, c.Name, c.Address).Scan(&result.ID, &result.Revision)
+		err = tx.QueryRow(ctx, "UPDATE facility_nodes SET parent_id=NULLIF($3,'')::uuid,name=$4,address=$5,details=coalesce($6::jsonb,'{}'),system_type_id=NULLIF($7,'')::uuid,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, old.ID, c.Parent, c.Name, c.Address, structureJSON(c.Details), c.SystemType).Scan(&result.ID, &result.Revision)
 	}
 	if err != nil {
 		return result, err

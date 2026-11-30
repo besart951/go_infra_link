@@ -12,7 +12,7 @@ func nodeViews(ctx context.Context, tx pgx.Tx, tenant, id string) (map[string]No
 	if id == "" {
 		return views, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT f.project_id::text,f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct
+	rows, err := tx.Query(ctx, `SELECT f.project_id::text,f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct,nullif(f.details,'{}'),coalesce(f.system_type_id::text,'')
  FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.id=$2`, tenant, id)
 	if err != nil {
 		return nil, err
@@ -21,7 +21,7 @@ func nodeViews(ctx context.Context, tx pgx.Tx, tenant, id string) (map[string]No
 	for rows.Next() {
 		var project string
 		var n Node
-		if err := rows.Scan(&project, &n.ID, &n.Parent, &n.Kind, &n.Name, &n.Address, &n.Revision, &n.Direct); err != nil {
+		if err := rows.Scan(&project, &n.ID, &n.Parent, &n.Kind, &n.Name, &n.Address, &n.Revision, &n.Direct, &n.Details, &n.SystemType); err != nil {
 			return nil, err
 		}
 		views[project] = n

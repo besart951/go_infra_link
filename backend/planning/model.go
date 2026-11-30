@@ -24,13 +24,15 @@ type InUse struct{ Count int }
 func (InUse) Error() string { return "in_use" }
 
 type Node struct {
-	ID       string `json:"id"`
-	Parent   string `json:"parentId"`
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Revision int64  `json:"revision"`
-	Direct   bool   `json:"direct"`
+	ID         string            `json:"id"`
+	Parent     string            `json:"parentId"`
+	Kind       string            `json:"kind"`
+	Name       string            `json:"name"`
+	Address    string            `json:"address"`
+	Revision   int64             `json:"revision"`
+	Direct     bool              `json:"direct"`
+	Details    *StructureDetails `json:"details,omitempty"`
+	SystemType string            `json:"systemTypeId"`
 }
 type Entry struct {
 	ID           string `json:"id"`
@@ -39,6 +41,9 @@ type Entry struct {
 	Parent       string `json:"parentId"`
 	Notification string `json:"notificationId"`
 	Revision     int64  `json:"revision"`
+	Code         string `json:"code"`
+	NumberMin    int    `json:"numberMin"`
+	NumberMax    int    `json:"numberMax"`
 }
 type Assignment struct {
 	Device   string `json:"deviceId"`
@@ -60,18 +65,23 @@ type State struct {
 	Templates   []Template   `json:"templates"`
 }
 type Change struct {
-	Operation    string `json:"operationId"`
-	Action       string `json:"action"`
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`
-	Name         string `json:"name"`
-	Parent       string `json:"parentId"`
-	Address      string `json:"address"`
-	Project      string `json:"targetProjectId"`
-	Revision     int64  `json:"expectedRevision"`
-	Notification string `json:"notificationId"`
-	Type         string `json:"typeId"`
-	Alarm        string `json:"alarmId"`
+	Operation    string            `json:"operationId"`
+	Action       string            `json:"action"`
+	ID           string            `json:"id"`
+	Kind         string            `json:"kind"`
+	Name         string            `json:"name"`
+	Parent       string            `json:"parentId"`
+	Address      string            `json:"address"`
+	Project      string            `json:"targetProjectId"`
+	Revision     int64             `json:"expectedRevision"`
+	Notification string            `json:"notificationId"`
+	Type         string            `json:"typeId"`
+	Alarm        string            `json:"alarmId"`
+	Details      *StructureDetails `json:"details,omitempty"`
+	SystemType   string            `json:"systemTypeId,omitempty"`
+	Code         string            `json:"code,omitempty"`
+	NumberMin    int               `json:"numberMin,omitempty"`
+	NumberMax    int               `json:"numberMax,omitempty"`
 }
 type Result struct {
 	ID       string `json:"id"`
@@ -89,8 +99,8 @@ func collect[T any](ctx context.Context, q queryer, stmt string, args ...any) ([
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
 }
 
-const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct"
-const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision"
+const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct,nullif(details,'{}'),coalesce(system_type_id::text,'')"
+const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision,code,number_min,number_max"
 const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(type_id::text,''),coalesce(alarm_id::text,''),revision"
 
 func (s Store) State(ctx context.Context, token, project string) (State, error) {
@@ -105,7 +115,7 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 			return err
 		}
 		out.CanManage = out.CanManage && a.CanWrite
-		out.Nodes, err = collect[Node](ctx, tx, `SELECT f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.project_id=$2 ORDER BY f.kind,f.name,f.id`, a.Tenant, project)
+		out.Nodes, err = collect[Node](ctx, tx, `SELECT f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct,nullif(f.details,'{}'),coalesce(f.system_type_id::text,'') FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.project_id=$2 ORDER BY f.kind,f.name,f.id`, a.Tenant, project)
 		if err != nil {
 			return err
 		}
@@ -203,6 +213,14 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 			err = history(ctx, tx, a, out.ID, "project", c.Action, 1, nil, map[string]string{"name": c.Name})
 		}
 	case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
+		if c.Action == "node.create" {
+			if c.Kind == "system" && c.SystemType == "" {
+				return out, invalidStructure("systemTypeId")
+			}
+			if c.Details == nil {
+				c.Details = &StructureDetails{}
+			}
+		}
 		out, err = nodeChange(ctx, tx, token, a, c)
 	case "catalog.create", "catalog.update", "catalog.delete":
 		out, err = catalogChange(ctx, tx, a, c)

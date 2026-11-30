@@ -43,12 +43,21 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	}
 	dest := mutate(p, planning.Change{Action: "project.create", Name: "Ziel"}).ID
 	createNode := func(project, kind, parent, name string) string {
-		return mutate(project, planning.Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}).ID
+		c := planning.Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}
+		if kind == "building" {
+			code := "WERK"
+			if project == dest {
+				code = "WEST"
+			}
+			c.Details = &planning.StructureDetails{Code: code, BuildingGroup: 1}
+		}
+		return mutate(project, c).ID
 	}
 	building := createNode(p, "building", "", "Werkhof")
 	cabinet := createNode(p, "cabinet", building, "A1")
 	controller := createNode(p, "controller", cabinet, "PLC 01")
-	system := createNode(p, "system", controller, "Heizung")
+	systemType := mutate(p, planning.Change{Action: "catalog.create", Kind: "system_type", Name: "Heizungstyp", Code: "HEI", NumberMin: 1, NumberMax: 5}).ID
+	system := mutate(p, planning.Change{Action: "node.create", Kind: "system", Parent: controller, Name: "Heizung", Details: &planning.StructureDetails{}, SystemType: systemType}).ID
 	destBuilding := createNode(dest, "building", "", "West")
 	snap, err := ed.Snapshot(ctx, owner, p)
 	if err != nil {
@@ -60,7 +69,7 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 			device = row.ParentID
 		}
 	}
-	mutate(p, planning.Change{Action: "device.assign", ID: device, Parent: system})
+	mutate(p, planning.Change{Action: "device.assign", ID: device, Parent: system, Revision: 1})
 	admit := func(r Request) string {
 		t.Helper()
 		jid, err := s.Admit(ctx, owner, p, r)

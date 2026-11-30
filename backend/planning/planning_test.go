@@ -44,13 +44,18 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 		return r
 	}
 	node := func(kind, parent, name string) Result {
-		return change(Change{Action: "node.create", Kind: kind, Parent: parent, Name: name})
+		c := Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}
+		if kind == "building" {
+			c.Details = &StructureDetails{Code: "WERK", BuildingGroup: 1}
+		}
+		return change(c)
 	}
 	building := node("building", "", "Werkhof")
 	first := node("cabinet", building.ID, "Nord")
 	second := node("cabinet", building.ID, "Süd")
 	controller := node("controller", first.ID, "SPS 01")
-	system := node("system", controller.ID, "Lüftung")
+	systemType := change(Change{Action: "catalog.create", Kind: "system_type", Name: "Lüftungstyp", Code: "LUF", NumberMin: 1, NumberMax: 5})
+	system := change(Change{Action: "node.create", Kind: "system", Parent: controller.ID, Name: "Lüftung", Details: &StructureDetails{}, SystemType: systemType.ID})
 	another := change(Change{Action: "project.create", Name: "Sanierung"})
 	linked := change(Change{Action: "node.link", ID: controller.ID, Project: another.ID, Revision: controller.Revision})
 	moved := change(Change{Action: "node.update", ID: controller.ID, Parent: second.ID, Name: "SPS 02", Address: "192.0.2.10", Revision: linked.Revision})
@@ -124,7 +129,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 			device = r
 		}
 	}
-	change(Change{Action: "device.assign", ID: device.ID, Parent: system.ID, Type: typ.ID, Alarm: alarm.ID})
+	adjusted := change(Change{Action: "device.assign", ID: device.ID, Parent: system.ID, Type: typ.ID, Alarm: alarm.ID, Revision: 1})
 	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) || used.Count != 1 {
 		t.Fatal("usage missing", err)
 	}
@@ -201,7 +206,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 			copied = true
 		}
 	}
-	change(Change{Action: "device.assign", ID: device.ID, Revision: 1})
+	change(Change{Action: "device.assign", ID: device.ID, Revision: adjusted.Revision})
 	change(Change{Action: "device.assign", ID: applied.ID, Revision: 1})
 	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) {
 		t.Fatal("template version lost reference", err)
