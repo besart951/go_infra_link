@@ -203,3 +203,7 @@
     font-size: 1rem;
   }
 }
+
+.live-editor .filtered-row:not(:focus-within, :has(.cell-actions)) {
+  display: none;
+}

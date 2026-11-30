@@ -74,7 +74,7 @@
             </tr></thead>
             <tbody>
               {#each rows as row (row.id)}
-                <tr data-row-id={row.id} hidden={!matchingRows.has(row.id)}>
+                <tr data-row-id={row.id} class:filtered-row={!matchingRows.has(row.id)}>
                   {#if kind === "bacnet"}<th scope="row">{parents.get(row.parentId) ?? "–"}</th>{/if}
                   {#each columns[kind] as column (column.field)}
                     <td><EditorCell {row} field={column.field} label={column.label} {session}/></td>
