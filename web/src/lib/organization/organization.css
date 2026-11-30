@@ -1,0 +1,58 @@
+.organisation .org-panel, .org-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+}
+.organisation .org-panel {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 22px);
+  margin: 0 0 16px;
+}
+.organisation .org-heading, .org-dialog-heading, .organisation .org-row,
+.organisation .org-actions, .org-dialog .org-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
+}
+.organisation .org-heading, .organisation .org-row, .organisation .org-actions, .org-dialog .org-actions { flex-wrap: wrap; }
+.organisation :is(h2,h3,p), .org-dialog :is(h2,p) { margin: 0; overflow-wrap: anywhere; }
+.organisation .org-heading { margin-bottom: 12px; }
+.organisation h3 { font-size: .94rem; }
+.organisation .org-list { padding: 0; margin: 0; list-style: none; }
+.organisation .org-row { padding-block: 9px; border-top: 1px solid var(--border); }
+.organisation .org-heading p, .organisation .org-row p, .org-dialog .org-help,
+.organisation .org-empty, .organisation .org-hint { color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.organisation .org-row > div { min-width: 0; overflow-wrap: anywhere; }
+.organisation .org-actions, .org-dialog .org-actions { justify-content: flex-end; gap: 6px; }
+.organisation .org-row button, .organisation .org-heading button, .org-dialog button { margin: 0; }
+.org-dialog {
+  width: min(32rem, calc(100% - 28px)); max-height: calc(100dvh - 34px); overflow: auto;
+  padding: clamp(16px, 3vw, 24px); color-scheme: light dark;
+}
+.org-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.org-dialog-heading { margin-bottom: 16px; }
+.org-dialog .org-actions { margin-top: 20px; }
+.org-dialog form, .organisation .org-block { display: grid; gap: 12px; }
+.organisation .org-block { margin-bottom: 16px; }
+.org-dialog label, .organisation .org-block label { margin: 0; }
+.org-dialog :is(select,input,textarea) { display: block; margin-top: 4px; }
+.org-dialog textarea {
+  resize: vertical; min-height: 5rem; width: 100%; box-sizing: border-box; font: inherit;
+  padding: 8px 12px; color: var(--foreground); background: var(--control);
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.org-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.org-dialog legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+.org-dialog .org-choice { display: flex; align-items: center; gap: .6rem; min-height: 40px; }
+.org-dialog .org-choice input { width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.org-dialog .org-matrix { display: grid; gap: 6px; }
+.org-dialog .org-matrix label { display: grid; grid-template-columns: minmax(0,1fr) minmax(8rem,45%); align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.org-dialog .org-matrix select { margin: 0; }
+.org-dialog .org-preview { border-inline-start: 3px solid var(--primary); background: var(--recessed); padding: 10px 12px; }
+.organisation .org-error { color: var(--primary-text); margin-bottom: 10px; }
+.organisation .org-feedback:not(:empty) { margin: 0 0 12px; }
+.organisation .org-card-list { display: grid; gap: 14px; }
+.organisation .org-status { font-size: .82rem; color: var(--muted); }
+.organisation .org-divider { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+@media (pointer: coarse) {
+  .org-dialog .org-choice { min-height: 44px; }
+}
