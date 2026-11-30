@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/editor"
@@ -17,6 +18,40 @@ import (
 
 var columns = []string{"ID", "Art", "Feldgerät-ID", "Revision", "Kennzeichen", "Name", "Festtext", "Softwaretyp", "Softwarenummer", "System-ID", "Gerätetyp-ID", "Alarm-ID"}
 var fields = []string{"designation", "name", "fixedText", "softwareType", "softwareNumber"}
+
+// Version 2 appends optional fields after the legacy identity, version and assignment columns.
+var engineeringFields = []struct{ key, label string }{
+	{"bmk", "BMK"}, {"number", "Apparatnummer"}, {"systemPartId", "Anlagenteil-ID"}, {"apparatId", "Apparat-ID"},
+	{"description", "Beschreibung"}, {"individualText", "Individualtext"}, {"supplier", "Lieferant"}, {"brand", "Marke"}, {"model", "Modell"},
+	{"motorValve", "Motor/Ventil"}, {"installationLocation", "Einbauort"}, {"acdc", "Stromart"}, {"size", "Grösse"},
+	{"phases", "Phasen"}, {"amperage", "Stromstärke"}, {"power", "Leistung"}, {"rotation", "Drehzahl"},
+	{"hardwareType", "Hardwaretyp"}, {"hardwareQuantity", "Hardwareanzahl"}, {"gmsVisible", "GMS-sichtbar"}, {"optional", "Optional"},
+	{"softwareReferenceId", "Softwarereferenz-ID"}, {"stateTextId", "Zustandstext-ID"}, {"notificationClassId", "Meldeklassen-ID"}, {"alarm", "Alarmwerte (JSON)"},
+}
+
+func workbookColumns(extended bool) []string {
+	result := append([]string(nil), columns...)
+	if extended {
+		for _, field := range engineeringFields {
+			result = append(result, field.label)
+		}
+		result = append(result, "Alarmwerte (Fortsetzung)")
+	}
+	return result
+}
+
+// Excel cells hold at most 32,767 UTF-16 code units. Alarm JSON may occupy
+// up to 48 KiB, so keep its remainder in a second ordinary text cell.
+func splitAlarm(value string) (string, string) {
+	units := 0
+	for offset, r := range value {
+		units += utf16.RuneLen(r)
+		if units > 32767 {
+			return value[:offset], value[offset:]
+		}
+	}
+	return value, ""
+}
 
 func put(book *excelize.File, sheet string, row int, values []string) error {
 	for i, value := range values {
@@ -64,13 +99,13 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 	if err := book.SetSheetName("Sheet1", "Projekt"); err != nil {
 		return nil, err
 	}
-	if err := put(book, "Projekt", 1, []string{"InfraLink 1", a.Tenant, a.Project}); err != nil {
+	if err := put(book, "Projekt", 1, []string{"InfraLink 2", a.Tenant, a.Project}); err != nil {
 		return nil, err
 	}
 	if _, err := book.NewSheet("Geräte"); err != nil {
 		return nil, err
 	}
-	if err := put(book, "Geräte", 1, columns); err != nil {
+	if err := put(book, "Geräte", 1, workbookColumns(true)); err != nil {
 		return nil, err
 	}
 	records, err := projectRows(ctx, tx, a)
@@ -84,6 +119,15 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 			v = append(v, r.Values[f])
 		}
 		v = append(v, rec.system, rec.typ, rec.alarm)
+		var remainder string
+		for _, field := range engineeringFields {
+			value := r.Values[field.key]
+			if field.key == "alarm" {
+				value, remainder = splitAlarm(value)
+			}
+			v = append(v, value)
+		}
+		v = append(v, remainder)
 		if err = put(book, "Geräte", i+2, v); err != nil {
 			return nil, err
 		}
@@ -134,9 +178,11 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 	}
 	defer book.Close()
 	meta, err := book.GetRows("Projekt", opts)
-	if err != nil || len(meta) != 1 || len(meta[0]) != 3 || meta[0][0] != "InfraLink 1" || meta[0][1] != a.Tenant || meta[0][2] != a.Project {
+	if err != nil || len(meta) != 1 || len(meta[0]) != 3 || (meta[0][0] != "InfraLink 1" && meta[0][0] != "InfraLink 2") || meta[0][1] != a.Tenant || meta[0][2] != a.Project {
 		return Detail{Code: "invalid_workbook"}
 	}
+	extended := meta[0][0] == "InfraLink 2"
+	headers := workbookColumns(extended)
 	it, err := book.Rows("Geräte")
 	if err != nil {
 		return Detail{Code: "invalid_workbook"}
@@ -146,7 +192,7 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 		return Detail{Code: "invalid_workbook"}
 	}
 	header, err := it.Columns(opts)
-	if err != nil || strings.Join(header, "\x00") != strings.Join(columns, "\x00") {
+	if err != nil || strings.Join(header, "\x00") != strings.Join(headers, "\x00") {
 		return Detail{Code: "invalid_workbook"}
 	}
 	records, err := projectRows(ctx, tx, a)
@@ -165,17 +211,17 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 			return Detail{Code: "invalid_workbook"}
 		}
 		values, err := it.Columns(opts)
-		if err != nil || len(values) > len(columns) {
+		if err != nil || len(values) > len(headers) {
 			return Detail{Code: "invalid_cell", Row: line}
 		}
-		for len(values) < len(columns) {
+		for len(values) < len(headers) {
 			values = append(values, "")
 		}
-		for i := range columns {
+		for i := range headers {
 			cell, _ := excelize.CoordinatesToCellName(i+1, line)
 			formula, err := book.GetCellFormula("Geräte", cell)
 			if err != nil || formula != "" {
-				return Detail{"invalid_cell", line, columns[i]}
+				return Detail{"invalid_cell", line, headers[i]}
 			}
 		}
 		rec, ok := known[values[0]]
@@ -196,16 +242,26 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 				return Detail{"invalid_cell", line, columns[9+i]}
 			}
 		}
-		for i, field := range fields {
-			old, exists := r.Values[field]
-			value := values[4+i]
-			if old == value {
+		editableEnd := len(headers)
+		if extended {
+			editableEnd--
+			values[editableEnd-1] += values[editableEnd]
+		}
+		for col := 4; col < editableEnd; col++ {
+			if col >= 9 && col < 12 {
 				continue
 			}
-			if !exists {
-				return Detail{"invalid_cell", line, columns[4+i]}
+			var field string
+			if col < 9 {
+				field = fields[col-4]
+			} else {
+				field = engineeringFields[col-12].key
 			}
-			change, err := editor.SaveTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, i)})
+			value := values[col]
+			if r.Values[field] == value {
+				continue
+			}
+			change, err := editor.SaveTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, col)})
 			if err != nil {
 				var conflict editor.Conflict
 				var invalid editor.Invalid
@@ -213,7 +269,7 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 					return Detail{"stale_revision", line, columns[3]}
 				}
 				if errors.As(err, &invalid) {
-					return Detail{"invalid_cell", line, columns[4+i]}
+					return Detail{"invalid_cell", line, headers[col]}
 				}
 				return err
 			}

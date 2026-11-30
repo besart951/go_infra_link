@@ -90,10 +90,13 @@ func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 			return result, Invalid{f}
 		}
 	}
-	if len(input.Values) != len(required) {
-		return result, access.ErrInput
-	}
+
 	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
+	for field, value := range row.Values {
+		if err := validateField(ctx, tx, a, row, field, value); err != nil {
+			return result, err
+		}
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, storage, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {

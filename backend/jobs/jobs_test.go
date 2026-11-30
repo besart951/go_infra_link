@@ -114,6 +114,21 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if err != nil || len(values) != 5 {
 		t.Fatal("workbook rows", err)
 	}
+	if values[1][1] != "device" {
+		t.Fatal("first exported record is not a field device")
+	}
+	var supplierColumn string
+	for i, header := range values[0] {
+		if header == "Lieferant" {
+			supplierColumn, _ = excelize.CoordinatesToCellName(i+1, 2)
+		}
+	}
+	if supplierColumn == "" {
+		t.Fatal("missing imported engineering field")
+	}
+	if err = book.SetCellStr("Geräte", supplierColumn, "Beispiel AG"); err != nil {
+		t.Fatal(err)
+	}
 	if err = book.SetCellStr("Geräte", "F2", "Druck"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +146,7 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	}
 	found := false
 	for _, r := range updated.Rows {
-		if r.ID == values[1][0] && r.Values["name"] == "Druck" {
+		if r.ID == values[1][0] && r.Values["name"] == "Druck" && r.Values["supplier"] == "Beispiel AG" {
 			found = true
 		}
 	}
@@ -234,5 +249,13 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	}
 	if _, err = s.State(ctx, guest, p); !errors.Is(err, access.ErrDenied) {
 		t.Fatal("revoked notification access")
+	}
+}
+
+func TestExcelAlarmBoundary(t *testing.T) {
+	value := strings.Repeat("a", 32766) + "🌡" + strings.Repeat("b", 16000)
+	first, rest := splitAlarm(value)
+	if len(first) != 32766 || first+rest != value {
+		t.Fatal("alarm JSON split or truncated inside a character")
 	}
 }

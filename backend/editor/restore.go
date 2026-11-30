@@ -51,6 +51,11 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	if err != nil {
 		return out, err
 	}
+	for k, v := range desired.Values {
+		if err = validateField(ctx, tx, a, desired, k, v); err != nil {
+			return out, err
+		}
+	}
 	desired.Revision = current.Revision + 1
 	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, desired.ID, desired.Values, desired.Revision)
 	var pe *pgconn.PgError

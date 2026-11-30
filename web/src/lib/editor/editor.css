@@ -205,6 +205,96 @@
   }
 }
 
-.live-editor .filtered-row:not(:focus-within, :has(.cell-actions)) {
-  display: none;
+.editor-view-options {
+  margin-block: 0.75rem;
+}
+
+.editor-view-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.editor-view-options input[type="checkbox"] {
+  width: auto;
+  min-width: 0;
+}
+
+.editor-drafts,
+.editor-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.editor-drafts button,
+.editor-pages button,
+.editor-row-actions button,
+.editor-cell-reset {
+  margin: 0;
+}
+
+.live-editor .row-draft td:first-of-type {
+  box-shadow: inset 2px 0 var(--focus);
+}
+
+.editor-row-actions p,
+.editor-message {
+  margin-block: 0.25rem;
+}
+
+.editor-message:empty {
+  margin: 0;
+}
+
+.editor-scroll {
+  max-height: 65vh;
+}
+
+.live-editor thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.live-editor .editor-child-slot {
+  background: var(--recessed);
+  padding: 0.75rem;
+}
+
+.editor-child-slot h4 {
+  margin: 0 0 0.5rem;
+}
+
+.editor-child-scroll {
+  max-height: 42vh;
+}
+
+.editor-row-actions {
+  white-space: normal;
+}
+
+.live-editor .row-deleted {
+  background: var(--recessed);
+}
+
+@media (pointer: coarse) {
+  .live-editor :is(button, select, input:not([type="checkbox"])) {
+    min-height: 40px;
+  }
+  .live-editor select {
+    font-size: 1rem;
+  }
+}
+
+@media (hover: hover) {
+  .editor-row-actions .editor-delete {
+    opacity: 0;
+  }
+  .live-editor tr:is(:hover, :focus-within) > .editor-row-actions .editor-delete {
+    opacity: 1;
+  }
 }

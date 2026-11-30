@@ -2,7 +2,6 @@ package planning
 
 import (
 	"context"
-	"fmt"
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/jackc/pgx/v5"
@@ -90,18 +89,18 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 			if err != nil {
 				return err
 			}
-			children, err := tx.Query(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", from.Tenant, source, d.Device)
+			objects, err := captureObjects(ctx, tx, from.Tenant, source, d.Device)
 			if err != nil {
 				return err
 			}
-			objects, err := pgx.CollectRows(children, pgx.RowTo[map[string]string])
-			if err != nil {
-				return err
+			var ids []string
+			var valuesList []map[string]string
+			for _, object := range objects {
+				ids = append(ids, object.ID)
+				valuesList = append(valuesList, object.Fields)
 			}
-			for i, object := range objects {
-				if _, err = editor.CreateTxHash(ctx, tx, key, target, editor.NewRow{Kind: "bacnet", ParentID: added.Row.ID, Values: object, OperationID: fmt.Sprintf("%s:%s:%d", job, d.Device, i)}); err != nil {
-					return err
-				}
+			if err := instantiateObjects(ctx, tx, key, to.Tenant, target, added.Row.ID, job+":"+d.Device, ids, valuesList); err != nil {
+				return err
 			}
 			if _, err = assign(ctx, tx, to, Change{Action: "device.assign", ID: added.Row.ID, Parent: mapping[n.ID], Type: d.Type, Alarm: d.Alarm}); err != nil {
 				return err

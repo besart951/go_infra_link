@@ -1,6 +1,8 @@
 import { readWorkspace, type Workspace, type Project } from "$lib/workspace/api";
 import type { EditorRow } from "$lib/editor/session.svelte";
 
+import type { CatalogMetadata } from "./catalog";
+
 export const nodeLabels = {
   building: "Gebäude",
   cabinet: "Schaltschrank",
@@ -11,6 +13,8 @@ export const entryLabels = {
   system_part: "Anlagenteil",
   system_type: "Systemtyp",
   state_text: "Zustandstext",
+  unit: "Einheit",
+  alarm_type: "Alarmtyp",
   device_type: "Feldgerätetyp",
   alarm_field: "Alarmfeld",
   alarm_definition: "Alarmdefinition",
@@ -47,6 +51,7 @@ export type Entry = {
   kind: EntryKind;
   name: string;
   notificationId: string;
+  metadata?: CatalogMetadata;
   code: string;
   numberMin: number;
   numberMax: number;

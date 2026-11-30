@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/alarms"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,15 +36,16 @@ type Node struct {
 	SystemType string            `json:"systemTypeId"`
 }
 type Entry struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`
-	Name         string `json:"name"`
-	Parent       string `json:"parentId"`
-	Notification string `json:"notificationId"`
-	Revision     int64  `json:"revision"`
-	Code         string `json:"code"`
-	NumberMin    int    `json:"numberMin"`
-	NumberMax    int    `json:"numberMax"`
+	ID           string          `json:"id"`
+	Kind         string          `json:"kind"`
+	Name         string          `json:"name"`
+	Parent       string          `json:"parentId"`
+	Notification string          `json:"notificationId"`
+	Revision     int64           `json:"revision"`
+	Code         string          `json:"code"`
+	NumberMin    int             `json:"numberMin"`
+	NumberMax    int             `json:"numberMax"`
+	Metadata     alarms.Metadata `json:"metadata"`
 }
 type Assignment struct {
 	Device   string `json:"deviceId"`
@@ -83,6 +85,7 @@ type Change struct {
 	Code         string            `json:"code,omitempty"`
 	NumberMin    int               `json:"numberMin,omitempty"`
 	NumberMax    int               `json:"numberMax,omitempty"`
+	Metadata     *alarms.Metadata  `json:"metadata,omitempty"`
 }
 type Result struct {
 	ID       string `json:"id"`
@@ -101,7 +104,7 @@ func collect[T any](ctx context.Context, q queryer, stmt string, args ...any) ([
 }
 
 const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct,nullif(details,'{}'),coalesce(system_type_id::text,'')"
-const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision,code,number_min,number_max"
+const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision,code,number_min,number_max,metadata"
 const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(type_id::text,''),coalesce(alarm_id::text,''),revision"
 
 func (s Store) State(ctx context.Context, token, project string) (State, error) {

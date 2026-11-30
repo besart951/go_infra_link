@@ -9,12 +9,10 @@
   let error = $state<{field:string;message:string} | null>(null);
   let status = $state("");
   let saving = $state(false);
-  let operation: string | undefined;
-  let devices = $derived(session.rows.filter((row) => row.kind === "device"));
+  let devices = $derived(session.displayed.filter((row) => row.kind === "device"));
 
   function clearError() {
     error = null;
-    operation = undefined;
     status = "";
   }
 
@@ -32,7 +30,7 @@
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
-    if (saving || !session.canWrite || session.status !== "live") return;
+    if (saving || !session.canWrite || session.locked) return;
     if (kind === "bacnet" && !devices.some((row) => row.id === parentId)) {
       await fail("parentId", "Wählen Sie ein Feldgerät aus.");
       return;
@@ -43,25 +41,17 @@
     }
     saving = true;
     error = null;
-    status = "Wird gespeichert …";
-    operation ??= crypto.randomUUID();
     try {
-      const result = await session.create({kind, parentId: kind === "bacnet" ? parentId : "", values: {...values}, operationId: operation});
-      if ("row" in result) {
+      const id = session.add(kind, kind === "bacnet" ? parentId : "", {...values});
+      if (id) {
         const firstField = columns[kind][0].field;
+        if (kind === "bacnet" && !session.expanded.includes(parentId)) await session.toggleChildren(parentId);
         opened = false;
         resetFields();
-        status = kind === "device" ? "Feldgerät hinzugefügt." : "BACnet-Objekt hinzugefügt.";
+        status = kind === "device" ? "Feldgerät als Entwurf hinzugefügt." : "BACnet-Objekt als Entwurf hinzugefügt.";
         await tick();
-        document.getElementById("cell-" + result.row.id + "-" + firstField)?.focus();
-      } else {
-        operation = undefined;
-        status = "";
-        saving = false;
-        await fail(result.field, "Dieser Wert ist nicht zulässig oder bereits vergeben.");
+        document.getElementById("cell-" + id + "-" + firstField)?.focus();
       }
-    } catch {
-      status = "Speicherung unbestätigt. Sie können den Eintrag erneut speichern.";
     } finally {
       saving = false;
     }
@@ -101,8 +91,10 @@
         {/if}
         {#if error?.field === field}<p id={"create-error-" + field}>{error.message}</p>{/if}
       {/each}
-      <button type="submit" disabled={saving || session.status !== "live"}>{kind === "device" ? "Feldgerät hinzufügen" : "BACnet-Objekt hinzufügen"}</button>
+      <button type="submit" disabled={saving || session.locked}>{kind === "device" ? "Feldgerät als Entwurf hinzufügen" : "BACnet-Objekt als Entwurf hinzufügen"}</button>
     </form>
   {/if}
   <p role="status">{status}</p>
 </div>
+
+

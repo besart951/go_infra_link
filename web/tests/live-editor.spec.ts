@@ -56,11 +56,21 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     const addForm = owner.getByRole("form", { name: "Eintrag hinzufügen" });
     await addForm.getByLabel("Kennzeichen").fill("P-14");
     await addForm.getByLabel("Name", { exact: true }).fill("Prüfsensor");
+    const save = (page: Page) =>
+      page.getByRole("button", { name: "Entwurf speichern", exact: true });
+    const openChildren = (page: Page) =>
+      page
+        .locator('tr[data-row-id="' + device.id + '"]')
+        .getByRole("button", { name: "BACnet-Objekte", exact: true });
     const created = owner.waitForResponse(
-      (res) => new URL(res.url()).pathname === path + "/rows" && res.ok(),
+      (res) => new URL(res.url()).pathname === path + "/edits/batch" && res.ok(),
     );
-    await addForm.getByRole("button", { name: "Feldgerät hinzufügen" }).click();
-    const { row: added } = await (await created).json();
+    await addForm.getByRole("button", { name: "Feldgerät als Entwurf hinzufügen" }).click();
+    await expect(editor.getByRole("textbox").filter({ hasText: "Prüfsensor" })).toHaveCount(0);
+    await save(owner).click();
+    const {
+      changes: [{ row: added }],
+    } = await (await created).json();
     await expect(cell(editor, added.id, "name")).toHaveValue("Prüfsensor");
     const myName = cell(owner, device.id, "name");
     const otherName = cell(editor, device.id, "name");
@@ -68,50 +78,59 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await myTag.fill("Messstelle-27");
     await myTag.press("Tab");
     await expect(myName).toBeFocused();
+    await expect(cell(editor, device.id, "designation")).toHaveValue(
+      device.values.designation ?? "",
+    );
+    await save(owner).click();
     await expect(cell(editor, device.id, "designation")).toHaveValue("Messstelle-27");
 
     const search = owner.getByRole("searchbox", { name: "Feldgeräte und BACnet suchen" });
     await search.fill("Messstelle-27");
     await expect(cell(owner, added.id, "name")).toBeHidden();
     await myName.fill("Prüfentwurf");
-    await myName.press("Tab");
-    await expect(cell(owner, bacnet.id, "fixedText")).toBeFocused();
+    await myName.press("Enter");
+    await expect(otherName).toHaveValue(device.values.name ?? "");
+    await save(owner).click();
     await expect(otherName).toHaveValue("Prüfentwurf");
 
-    await search.fill("Prüfentwurf");
     await myName.fill("Mein lokaler Entwurf");
     await otherName.fill("Bestätigter Serverwert");
-    await otherName.press("Enter");
-    await expect(owner.getByText("Bestätigter Serverwert", { exact: true })).toBeVisible();
+    await save(editor).click();
+    await expect(
+      owner.getByText("Serverstand · Bestätigter Serverwert", { exact: true }),
+    ).toBeVisible();
     await expect(myName).toHaveValue("Mein lokaler Entwurf");
     await expect(myName).toBeFocused();
     const overwrite = owner.getByRole("button", { name: "Entwurf übernehmen" });
     await overwrite.focus();
     await overwrite.press("Enter");
-    await expect(myName).toBeFocused();
+    await save(owner).click();
     await expect(otherName).toHaveValue("Mein lokaler Entwurf");
     await search.clear();
 
+    await expect(cell(editor, bacnet.id, "softwareNumber")).toHaveCount(0);
+    await openChildren(editor).click();
+    await openChildren(owner).click();
     const number = cell(editor, bacnet.id, "softwareNumber");
     await number.fill("65536");
-    if (hasTouch) await editor.getByRole("button", { name: "Speichern", exact: true }).tap();
-    else await number.press("Enter");
+    if (hasTouch) await save(editor).tap();
+    else await save(editor).click();
     await expect(number).toHaveAttribute("aria-invalid", "true");
     await expect(editor.getByText("Geben Sie eine ganze Zahl von 0 bis 65535 ein.")).toBeVisible();
     await number.fill("55");
-    await number.press("Enter");
+    await save(editor).click();
     await expect(cell(owner, bacnet.id, "softwareNumber")).toHaveValue("55");
 
     await editor.context().setOffline(true);
     await expect(editor.getByText(/Offline ·/)).toBeVisible();
     await otherName.fill("Offline-Entwurf");
     await myTag.fill("Messstelle-28");
-    await myTag.press("Enter");
+    await save(owner).click();
     await editor.context().setOffline(false);
     await expect(editor.getByText("Live verbunden", { exact: true })).toBeVisible();
     await expect(cell(editor, device.id, "designation")).toHaveValue("Messstelle-28");
     await expect(otherName).toHaveValue("Offline-Entwurf");
-    await otherName.press("Enter");
+    await save(editor).click();
     await expect(myName).toHaveValue("Offline-Entwurf");
 
     const reader = await newPage();
@@ -139,7 +158,7 @@ test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen"
     await expect(editor.getByText("Nur lesen", { exact: true })).toBeVisible();
     await expect(otherName).toHaveValue("Entwurf vor Rollenwechsel");
     await expect(otherName).toHaveAttribute("readonly", "");
-    await expect(editor.getByRole("button", { name: "Speichern", exact: true })).toHaveCount(0);
+    await expect(save(editor)).toBeDisabled();
     const attempted = await reader.request.post(path + "/edits", {
       headers: { Origin: baseURL },
       data: {

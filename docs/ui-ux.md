@@ -25,6 +25,6 @@ The visual baseline is the previous InfraLink application in CLinks at commit `a
 ## Collaborative editing
 
 - Start live updates automatically when an authorised user opens an editable project after login. Show a clear read-only state when they lack write access. Start with field-device and BACnet grids.
-- Save a valid cell when the user confirms it. Show saving, saved, offline and conflict states where actionable. Announce meaningful async feedback without moving keyboard focus. Refresh confirmed server data without a reload.
+- Keep confirmed cell edits in the current tab’s draft. Submit all reviewed rows with the explicit save action. Show saving, saved, offline and conflict states where actionable. Announce meaningful async feedback without moving keyboard focus. Refresh confirmed server data without a reload.
 - Keep the active cell, focus and local drafts stable during incoming updates. Defer visible reordering while editing or while a row menu is open. Offer a conflict resolution path that preserves the user's draft. Refresh after reconnect and verify current access.
 - Show an understandable change history and keep demo data clearly labelled and isolated from customer data.

@@ -68,7 +68,9 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
   const form = page.getByRole("form", { name: "Eintrag hinzufügen" });
   await form.getByLabel("Kennzeichen").fill("TE-12");
   await form.getByLabel("Name", { exact: true }).fill("Aussenfühler");
-  await form.getByRole("button", { name: "Feldgerät hinzufügen" }).click();
+  await form.getByRole("button", { name: "Feldgerät als Entwurf hinzufügen" }).click();
+  await page.getByRole("button", { name: "Entwurf speichern" }).click();
+  await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Feldgeräte" })).toBeVisible();
   await page.getByLabel("E-Mail-Adresse (erforderlich)").fill(editorEmail);
   await page.getByLabel("Zugriff auf das Projekt").selectOption("editor");
@@ -89,6 +91,7 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
     await expect(colleague.getByText("Live verbunden", { exact: true })).toBeVisible();
     await name.fill("Aussenfühler West");
     await name.press("Enter");
+    await colleague.getByRole("button", { name: "Entwurf speichern" }).click();
     await expect(
       page
         .getByRole("table", { name: "Feldgeräte" })

@@ -21,7 +21,7 @@ Behaviour baseline: CLinks commit `a3d83367b4ecd1211289c0e3216c4a30aa3be400`. In
 
 ## Differences and evidence
 
-Existing workspace changes can be staged for explicit batch save. The new pilot saves each confirmed valid cell. Retain explicit transactions for coupled changes such as number swaps. Agree the exact batch workflow before migration. Record the ID mapping for existing users, project roles and billing references in the migration rehearsal. Confirm which report formats, handoff automations and notification channels a migrating firm actually uses.
+The pilot stages changes locally and applies a reviewed batch in one transaction, including software-number swaps. Record the ID mapping for existing users, project roles and billing references in the migration rehearsal. Confirm which report formats, handoff automations and notification channels a migrating firm actually uses.
 
 The earlier public InfraLink rules have an Apache 2.0 attribution in CLinks. Verify the specific file's provenance, license and notice obligations before importing it. The baseline is a behavioural reference for the rewrite. Keep customer workbooks, credentials and private source out of public test evidence.
 

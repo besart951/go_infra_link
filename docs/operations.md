@@ -4,6 +4,8 @@ The Go worker claims a queued job in PostgreSQL and renews work by reclaiming an
 
 The job records its submitting session digest and actor. Copies require write access in source and destination. Imports require write access; a reader may export and generate a project handoff. The worker rechecks scope on execution and publication. Artifacts and completion notices are readable only by the submitting person with continuing project access. A retry with the same operation ID, file and options refers to the same job. A new worker may reclaim an abandoned lease. Database changes, the completed status, artifact and notification commit together.
 
+Version 2 appends engineering fields and typed alarm data to the device sheet. The importer also accepts version 1 workbooks and preserves the fields absent from their original layout.
+
 The XLSX workbook includes a company/project manifest, a device and BACnet sheet and a facility reference sheet. Update the editable values on the device sheet and import it back into the same project. Its IDs, relationships and row revisions identify the reviewed source records. Invalid or stale cells reject the entire job and report their sheet row and field. The supported pilot limit is 5,000 device/BACnet rows and 2 MiB compressed. Create new assets, change assignments and copy cabinets through the planning and editor workflows.
 
 A handoff TSV lists missing controller details. Downloads use server-chosen filenames. The worker keeps uploaded bytes and generated artifacts in the database, so backup and access checks cover both.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/editor"
@@ -21,6 +20,7 @@ type TemplateCommand struct {
 }
 type templateBody struct {
 	Device     map[string]string   `json:"device"`
+	ChildIDs   []string            `json:"childIds,omitempty"`
 	Children   []map[string]string `json:"children"`
 	Assignment *Assignment         `json:"assignment,omitempty"`
 }
@@ -94,13 +94,13 @@ func capture(ctx context.Context, tx pgx.Tx, a access.Actor, c TemplateCommand) 
 	if err != nil {
 		return out, notFound(err)
 	}
-	rows, err := tx.Query(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", a.Tenant, a.Project, c.Device)
+	objects, err := captureObjects(ctx, tx, a.Tenant, a.Project, c.Device)
 	if err != nil {
 		return out, err
 	}
-	body.Children, err = pgx.CollectRows(rows, pgx.RowTo[map[string]string])
-	if err != nil {
-		return out, err
+	for _, object := range objects {
+		body.ChildIDs = append(body.ChildIDs, object.ID)
+		body.Children = append(body.Children, object.Fields)
 	}
 	assigned, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.Device)
 	if err != nil {
@@ -141,10 +141,8 @@ func applyTemplate(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 	if err != nil {
 		return out, err
 	}
-	for i, v := range body.Children {
-		if _, err := editor.CreateTx(ctx, tx, token, a.Project, editor.NewRow{Kind: "bacnet", ParentID: device.Row.ID, Values: v, OperationID: c.Operation + ":child:" + strconv.Itoa(i)}); err != nil {
-			return out, err
-		}
+	if err := instantiateObjects(ctx, tx, access.Digest(token), a.Tenant, a.Project, device.Row.ID, c.Operation, body.ChildIDs, body.Children); err != nil {
+		return out, err
 	}
 	if v := body.Assignment; v != nil {
 		if _, err = assign(ctx, tx, a, Change{Action: "device.assign", ID: device.Row.ID, Parent: v.System, Type: v.Type, Alarm: v.Alarm}); err != nil {

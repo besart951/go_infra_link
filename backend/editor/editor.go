@@ -4,10 +4,6 @@ package editor
 import (
 	"context"
 	"errors"
-	"strconv"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/jackc/pgx/v5"
@@ -71,31 +67,6 @@ func (s Store) Snapshot(ctx context.Context, token, project string) (Snapshot, e
 	})
 	return result, err
 }
-func valid(kind, field, value string) bool {
-	limit := 160
-	if field == "fixedText" {
-		limit = 250
-	}
-	if strings.TrimSpace(value) != value || value == "" || utf8.RuneCountInString(value) > limit || strings.ContainsFunc(value, unicode.IsControl) {
-		return false
-	}
-	if kind == "device" {
-		return field == "designation" || field == "name"
-	}
-	switch field {
-	case "fixedText":
-		return true
-	case "softwareType":
-		switch value {
-		case "AI", "AO", "AV", "BI", "BO", "BV", "MI", "MO", "MV", "CA", "EE", "LP", "NC", "SC", "TL":
-			return true
-		}
-	case "softwareNumber":
-		n, err := strconv.Atoi(value)
-		return err == nil && n >= 0 && n <= 65535 && strconv.Itoa(n) == value
-	}
-	return false
-}
 
 // Locking the project cursor serializes commits in delivery order. A rolled-back
 // edit consumes neither a revision nor a cursor, even with multiple API replicas.
@@ -158,11 +129,12 @@ func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 	if err != nil {
 		return saved, err
 	}
-	if !valid(row.Kind, e.Field, e.Value) {
-		return saved, Invalid{e.Field}
-	}
+
 	if row.Revision != e.ExpectedRevision {
 		return saved, Conflict{row}
+	}
+	if err := validateField(ctx, tx, a, row, e.Field, e.Value); err != nil {
+		return saved, err
 	}
 	before := row.Values[e.Field]
 	row.Values[e.Field] = e.Value

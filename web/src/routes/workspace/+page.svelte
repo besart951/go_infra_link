@@ -66,12 +66,31 @@
     }
   }
 
+  let system = $derived.by(() => {
+    const value = page.url.searchParams.get("system") ?? "";
+    return value === "unassigned" || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : "";
+  });
+  let initialSearch = $derived((page.url.searchParams.get("suche") ?? "").slice(0, 250).replace(/\p{Cc}/gu, " "));
+
+  function setSystem(id: string) {
+    const url = new URL(page.url);
+    if (project) url.searchParams.set("project", project.id);
+    if (id) url.searchParams.set("system", id);
+    else url.searchParams.delete("system");
+    replaceState(url, page.state);
+  }
+
   function setProject(id: string) {
+    const changed = projectChoice !== id;
     projectChoice = id;
     requestedProject = id;
     const url = new URL(page.url);
     if (id) url.searchParams.set("project", id);
     else url.searchParams.delete("project");
+    if (changed) {
+      url.searchParams.delete("system");
+      url.searchParams.delete("suche");
+    }
     url.hash = "";
     replaceState(url, page.state);
   }
@@ -202,7 +221,7 @@
         </nav>
         {#if !project.canWrite}<p class="infra-readonly">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
         {#key workspace.tenantId + "/" + project.id}
-          <LiveEditor projectId={project.id} onAccessChange={refreshAccess} />
+          <LiveEditor projectId={project.id} {system} {initialSearch} onSystemChange={setSystem} onAccessChange={refreshAccess} />
         {/key}
         {#if project.role === "owner" && project.canWrite}
           {#key workspace.tenantId + "/" + project.id}
@@ -245,3 +264,6 @@
     </main>
   </div>
 {/if}
+
+
+

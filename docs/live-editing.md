@@ -7,3 +7,11 @@ Each create or edit carries a client operation ID. Edits also supply the expecte
 A snapshot reads rows and a cursor from the same database snapshot. The event stream resumes after the last acknowledged position. It requests a fresh snapshot for a gap, an unknown cursor or a backlog above 64 changes. Each outbound data frame rechecks the session and current project grant and holds those permission locks across its bounded flush. Revocation can therefore commit between frames. The client preserves open drafts when it receives remote changes.
 
 Presence counts distinct authorized people currently connected to the project. A short database lease covers abrupt disconnects and API restarts. Go replicas share the same durable history and presence store.
+
+## Reviewing and saving changes
+
+An edit creates a local draft. Enter or leaving a cell keeps the value in the draft. The save action submits the reviewed rows, BACnet deletions and new items in one transaction. Each existing row carries its expected revision. A validation error, a stale revision or a duplicate device-local software address rejects the batch. Compare the conflicting value before choosing whether to keep the draft or the server value. Drafts live in the current browser tab. Navigation warns about unsaved changes.
+
+The device list loads in pages of 100. Opening a device loads its detailed fields, BACnet objects and referenced labels. A system link opens the devices assigned to that system in the current project. Shared equipment has one stored value and revision across its permitted projects. Link changes request a new snapshot wherever the visible equipment changes.
+
+Device templates preserve references between their BACnet children, including forward links. Each application creates independent object IDs. Project catalogue entries define typed alarm values, state texts and notification classes.
