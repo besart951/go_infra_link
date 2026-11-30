@@ -1,7 +1,9 @@
 <script lang="ts">
-  import {onMount} from "svelte";
+  import {onMount, tick} from "svelte";
   import "@fontsource-variable/geist/wght.css";
   import "../project.css";import "$lib/workspace/workspace.css";import "$lib/planning/planning.css";
+  import ClipboardList from "@lucide/svelte/icons/clipboard-list";
+  import WorkspaceShell from "$lib/workspace/WorkspaceShell.svelte";
   import {readWorkspace, WorkspaceError, type Workspace} from "$lib/workspace/api";
   import type {Facility} from "$lib/planning/session.svelte";
   import {jobs, structure, createJob, readWorkbook, downloadUrl, JobError, kindNames, type JobKind, type JobState, type JobInput} from "$lib/jobs/api";
@@ -105,61 +107,296 @@
   }
   onMount(()=>{
     life=new AbortController();started=true;projectId=new URLSearchParams(location.search).get("project")??"";
-    if(projectId)void refresh();else phase="missing";
+    if(projectId) {
+      const section = window.location.hash === "#mitteilungen";
+      void refresh().then(async () => {
+        if (!section) return;
+        await tick();
+        document.getElementById("mitteilungen")?.scrollIntoView();
+      });
+    } else phase="missing";
     return ()=>{started=false;life.abort();clearTimeout(timer);};
   });
 </script>
 <svelte:document onvisibilitychange={visibility}/>
 <svelte:head><title>Aufträge · InfraLink</title></svelte:head>
-<div class="workspace planning"><header><div class="topbar"><span class="wordmark">InfraLink</span>
-  <a href={projectId?"/planung?project="+encodeURIComponent(projectId):"/workspace"}>Zur Projektplanung</a></div></header>
-  <main><h1>Aufträge</h1>
+<div class="workspace planning">
+  <WorkspaceShell area="jobs" title="Aufträge" {workspace} projectId={project?.id} projectName={project?.name}>
+    <div class="infra-page-heading">
+      <h1><ClipboardList size={22} aria-hidden="true" />Aufträge</h1>
+    </div>
     {#if phase==="loading"}<p role="status">Aufträge werden geladen …</p>
     {:else if phase==="missing"}<p>Wählen Sie ein Projekt im Arbeitsbereich aus.</p><a href="/workspace">Zum Arbeitsbereich</a>
     {:else if phase==="denied"}<p role="alert">Sie haben keinen Zugriff auf die Aufträge dieses Projekts.</p>
     {:else if phase==="error"}<p role="alert">Die Aufträge konnten nicht geladen werden.</p><button onclick={refresh} type="button">Erneut laden</button>
     {:else if project}
-      <p>{project.name}{project.canWrite?"":" · Schreibgeschützt"}</p>
-      <section class="planning-panel"><h2>Auftrag erstellen</h2>
-        <form method="post" class="planning-form" aria-label="Auftrag erstellen" onsubmit={enqueue}>
-          <label for="job-kind">Auftragsart</label><select id="job-kind" name="kind" value={kind} disabled={busy} onchange={(event)=>pickKind(event.currentTarget.value as JobKind)}>
-            {#each Object.entries(kindNames) as [id,label] (id)}{#if project.canWrite||!mayWrite(id as JobKind)}<option value={id}>{label}</option>{/if}{/each}
-          </select>
-          {#if kind==="import"}
-            <label for="job-file">Arbeitsmappe (.xlsx)</label><p id="job-limit">Höchstens 2 MiB und 5000 Zeilen.</p>
-            <input id="job-file" type="file" name="workbook" accept=".xlsx" aria-invalid={fileInvalid} aria-describedby={fileInvalid?"job-limit job-error":"job-limit"} required disabled={busy}
-              onchange={(event)=>{file=event.currentTarget.files?.[0]??null;resetDraft();}}/>
-          {:else if kind==="copy"}
-            {#if structureError}<p role="alert">{structureError}</p><button type="button" class="secondary" onclick={()=>target?loadTarget(target):readSource()}>Auswahl neu laden</button>{/if}
-            <label for="job-node">Schaltschrank</label><select id="job-node" name="cabinet" required bind:value={source} onchange={resetDraft} disabled={busy}><option value="">Bitte auswählen</option>
-              {#each cabinets as node(node.id)}<option value={node.id}>{node.name}</option>{/each}</select>
-            {#if sourceLoaded&&!cabinets.length}<p>Das Projekt enthält keine Schaltschränke.</p>{/if}
-            <label for="job-target">Zielprojekt</label><select id="job-target" name="target" required value={target} onchange={(event)=>loadTarget(event.currentTarget.value)} disabled={busy}><option value="">Bitte auswählen</option>
-              {#each targets as item(item.id)}<option value={item.id}>{item.name}</option>{/each}</select>
-            {#if !targets.length}<p>Zum Kopieren benötigen Sie ein weiteres Projekt mit Schreibzugriff.</p>{/if}
-            <label for="job-parent">Gebäude im Zielprojekt</label><select id="job-parent" name="parent" required bind:value={parent} onchange={resetDraft} disabled={!target||targetBusy||busy}><option value="">Bitte auswählen</option>
-              {#each buildings as item(item.id)}<option value={item.id}>{item.name}</option>{/each}</select>
-            {#if target&&!targetBusy&&!buildings.length}<p>Im Zielprojekt fehlt ein verfügbares Gebäude.</p>{/if}
-          {/if}
-          <button type="submit" disabled={busy||kind==="copy"&&(!source||!parent)}>Auftrag starten</button>
-          {#if issue}<p id="job-error" role="alert">{issue}</p>{/if}<p role="status">{notice}</p>
-        </form>
-      </section>
-      <section class="planning-panel"><h2>Auftragsverlauf</h2>
-        {#if jobState.jobs.length}<ul class="planning-list">{#each jobState.jobs as job (job.id)}
-          <li data-job-id={job.id}><div><strong>{kindNames[job.kind]}</strong><p>{labels[job.status]??"Unbekannter Stand"} · <time datetime={job.createdAt}>{formatDate(job.createdAt)}</time></p>
-            {#if job.detail?.code}<p>{errors[job.detail.code]??"Auftrag fehlgeschlagen."}
-              {job.detail.row ? " Zeile " + job.detail.row + "." : ""}{job.detail.field ? " Feld " + (fields[job.detail.field] ?? job.detail.field) + "." : ""}</p>{/if}</div>
-            {#if job.status==="completed"&&(job.kind==="export"||job.kind==="handoff")}
-              <a download href={downloadUrl(projectId,job.id)}>{job.kind==="export"?"Excel herunterladen":"Übergabebericht herunterladen"}</a>{/if}
-          </li>{/each}</ul>{:else}<p>Es sind noch keine Aufträge vorhanden.</p>{/if}
-      </section>
-      <section class="planning-panel"><h2>Mitteilungen</h2>
-        {#if jobState.notifications.length}<ul class="planning-list">{#each jobState.notifications as note(note.jobId)}
-          {@const job=jobState.jobs.find((item)=>item.id===note.jobId)}
-          <li><div><strong>{job?kindNames[job.kind]:"Projektauftrag"}</strong><p>{job?labels[job.status]:"Neue Mitteilung"} · <time datetime={note.at}>{formatDate(note.at)}</time></p></div></li>
-        {/each}</ul>{:else}<p>Keine neuen Mitteilungen.</p>{/if}
-      </section>
+      <div class="transfers">
+        <section class="transfer-panel" aria-labelledby="new-job-heading">
+          <div class="panel-heading">
+            <h2 id="new-job-heading">Auftrag erstellen</h2>
+            <p class="scope">{project.name}{#if !project.canWrite}<span> · Schreibgeschützt</span>{/if}</p>
+          </div>
+          <form method="post" class="transfer-form" aria-label="Auftrag erstellen" onsubmit={enqueue}>
+            <div class="form-row">
+              <div class="field">
+                <label for="job-kind">Auftragsart</label>
+                <select id="job-kind" name="kind" value={kind} disabled={busy} onchange={(event)=>pickKind(event.currentTarget.value as JobKind)}>
+                  {#each Object.entries(kindNames) as [id,label] (id)}
+                    {#if project.canWrite||!mayWrite(id as JobKind)}<option value={id}>{label}</option>{/if}
+                  {/each}
+                </select>
+              </div>
+              {#if kind==="import"}
+                <div class="field">
+                  <label for="job-file">Arbeitsmappe (.xlsx)</label>
+                  <input id="job-file" type="file" name="workbook" accept=".xlsx" aria-invalid={fileInvalid} aria-describedby={fileInvalid?"job-limit job-error":"job-limit"} required disabled={busy}
+                    onchange={(event)=>{file=event.currentTarget.files?.[0]??null;resetDraft();}}/>
+                  <p class="hint" id="job-limit">Höchstens 2 MiB und 5000 Zeilen.</p>
+                </div>
+              {:else if kind==="copy"}
+                <div class="field">
+                  <label for="job-node">Schaltschrank</label>
+                  <select id="job-node" name="cabinet" required bind:value={source} onchange={resetDraft} disabled={busy} aria-describedby={sourceLoaded&&!cabinets.length?"job-source-hint":undefined}>
+                    <option value="">Bitte auswählen</option>
+                    {#each cabinets as node(node.id)}<option value={node.id}>{node.name}</option>{/each}
+                  </select>
+                  {#if sourceLoaded&&!cabinets.length}<p class="hint" id="job-source-hint">Das Projekt enthält keine Schaltschränke.</p>{/if}
+                </div>
+                <div class="field">
+                  <label for="job-target">Zielprojekt</label>
+                  <select id="job-target" name="target" required value={target} onchange={(event)=>loadTarget(event.currentTarget.value)} disabled={busy} aria-describedby={!targets.length?"job-target-hint":undefined}>
+                    <option value="">Bitte auswählen</option>
+                    {#each targets as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
+                  </select>
+                  {#if !targets.length}<p class="hint" id="job-target-hint">Zum Kopieren benötigen Sie ein weiteres Projekt mit Schreibzugriff.</p>{/if}
+                </div>
+                <div class="field">
+                  <label for="job-parent">Gebäude im Zielprojekt</label>
+                  <select id="job-parent" name="parent" required bind:value={parent} onchange={resetDraft} disabled={!target||targetBusy||busy} aria-describedby={target&&!targetBusy&&!buildings.length?"job-parent-hint":undefined}>
+                    <option value="">Bitte auswählen</option>
+                    {#each buildings as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
+                  </select>
+                  {#if target&&!targetBusy&&!buildings.length}<p class="hint" id="job-parent-hint">Im Zielprojekt fehlt ein verfügbares Gebäude.</p>{/if}
+                </div>
+              {/if}
+            </div>
+            {#if kind==="copy"&&structureError}
+              <p role="alert" class="feedback">{structureError}</p>
+              <button type="button" class="retry" onclick={()=>target?loadTarget(target):readSource()}>Auswahl neu laden</button>
+            {/if}
+            <div class="form-actions">
+              <button type="submit" class="start-job" disabled={busy||kind==="copy"&&(!source||!parent)}>Auftrag starten</button>
+              <p class="live-notice" role="status">{notice}</p>
+            </div>
+            {#if issue}<p id="job-error" class="feedback" role="alert">{issue}</p>{/if}
+          </form>
+        </section>
+        <div class="job-columns">
+          <section class="transfer-panel" aria-labelledby="job-history-heading">
+            <div class="panel-heading"><h2 id="job-history-heading">Auftragsverlauf</h2></div>
+            {#if jobState.jobs.length}
+              <ul class="activity-list">
+                {#each jobState.jobs as job (job.id)}
+                  <li data-job-id={job.id} id={"auftrag-"+job.id} tabindex="-1">
+                    <div class="entry-summary">
+                      <strong>{kindNames[job.kind]}</strong>
+                      <time datetime={job.createdAt}>{formatDate(job.createdAt)}</time>
+                    </div>
+                    <span class="job-status" data-status={job.status}>{labels[job.status]??"Unbekannter Stand"}</span>
+                    {#if job.detail?.code}<p class="job-detail">{errors[job.detail.code]??"Auftrag fehlgeschlagen."}
+                      {job.detail.row ? " Zeile " + job.detail.row + "." : ""}{job.detail.field ? " Feld " + (fields[job.detail.field] ?? job.detail.field) + "." : ""}</p>{/if}
+                    {#if job.status==="completed"&&(job.kind==="export"||job.kind==="handoff")}
+                      <a class="download" download href={downloadUrl(projectId,job.id)}>{job.kind==="export"?"Excel herunterladen":"Übergabebericht herunterladen"}</a>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {:else}<p class="empty">Es sind noch keine Aufträge vorhanden.</p>{/if}
+          </section>
+          <section class="transfer-panel" id="mitteilungen" aria-labelledby="job-notes-heading">
+            <div class="panel-heading"><h2 id="job-notes-heading">Mitteilungen</h2></div>
+            {#if jobState.notifications.length}
+              <ul class="activity-list inbox">
+                {#each jobState.notifications as note(note.jobId)}
+                  {@const job=jobState.jobs.find((item)=>item.id===note.jobId)}
+                  <li>
+                    <div class="entry-summary">
+                      {#if job}<a class="job-reference" href={"#auftrag-"+job.id}>{kindNames[job.kind]}</a>{:else}<strong>Projektauftrag</strong>{/if}
+                      <time datetime={note.at}>{formatDate(note.at)}</time>
+                    </div>
+                    <p class="note-state">{job?labels[job.status]??"Aktualisiert":"Neue Mitteilung"}</p>
+                  </li>
+                {/each}
+              </ul>
+            {:else}<p class="empty">Keine neuen Mitteilungen.</p>{/if}
+          </section>
+        </div>
+      </div>
     {/if}
-  </main>
+  </WorkspaceShell>
 </div>
+
+<style>
+  .transfers {
+    display: grid;
+    gap: 16px;
+    container-type: inline-size;
+    color: var(--foreground);
+  }
+  .transfer-panel {
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    scroll-margin-block-start: 5rem;
+  }
+  .panel-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-heading h2 {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: -0.015em;
+  }
+  .scope, .hint, .note-state, .entry-summary time, .transfer-form .live-notice {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .scope {
+    overflow-wrap: anywhere;
+  }
+  .transfer-form {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+  }
+  .form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .field {
+    min-width: 0;
+    max-width: 30rem;
+    display: grid;
+    gap: 5px;
+  }
+  .field label {
+    display: block;
+    margin: 0;
+    color: var(--foreground);
+    font-size: .8125rem;
+    font-weight: 500;
+  }
+  .field :is(select,input) {
+    min-width: 0;
+    width: 100%;
+    min-height: 36px;
+    padding: 5px 10px;
+    border: 1px solid var(--muted);
+    border-radius: 6px;
+    color: var(--foreground);
+    background: var(--background);
+    font: inherit;
+    font-size: .875rem;
+  }
+  .field input::file-selector-button {
+    margin-inline-end: 8px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--recessed,var(--surface));
+    color: var(--foreground);
+    font: inherit;
+    cursor: pointer;
+  }
+  .field [aria-invalid="true"] { outline: 1px solid var(--primary-text,var(--foreground)); }
+  .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .start-job, .retry, .download {
+    width: fit-content;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: .8125rem;
+    font-weight: 500;
+  }
+  .start-job {
+    border-color: transparent;
+    color: var(--background);
+    background: var(--primary,var(--foreground));
+  }
+  .retry, .download {
+    background: var(--background);
+    color: var(--foreground);
+  }
+  .transfer-panel a:hover { text-decoration: underline; }
+  .job-columns { display: grid; align-items: start; gap: 16px; }
+  .activity-list { padding: 0; margin: 0; list-style: none; }
+  .activity-list li {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 16px;
+    scroll-margin-block-start: 5rem;
+  }
+  .activity-list li + li { border-top: 1px solid var(--border); }
+  .entry-summary { display: grid; gap: 2px; min-width: 0; }
+  .entry-summary strong, .job-reference { color: var(--foreground); font-size: .875rem; font-weight: 500; overflow-wrap: anywhere; }
+  .job-reference { width: fit-content; text-underline-offset: 3px; }
+  .entry-summary time { font-variant-numeric: tabular-nums; }
+  .job-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--recessed,var(--surface));
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: 1.5;
+  }
+  .job-status[data-status="failed"], .job-status[data-status="revoked"] {
+    color: var(--primary-text,var(--foreground));
+    border-color: currentColor;
+  }
+  .job-status[data-status="running"]::before, .job-status[data-status="queued"]::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .job-detail, .feedback {
+    grid-column: 1 / -1;
+    color: var(--primary-text,var(--foreground));
+    font-size: .8125rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .download { display: inline-flex; align-items: center; grid-column: 1 / -1; text-decoration: none; }
+  .empty { padding: 16px; color: var(--muted); font-size: .875rem; }
+  .inbox li { display: block; }
+  .inbox .note-state { margin-top: 4px; }
+  .transfers :is(select,input,button,a,li):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @container (min-width: 52rem) { .job-columns { grid-template-columns: minmax(0,1.75fr) minmax(16rem,1fr); } }
+  @media (pointer: coarse), (max-width: 760px) {
+    .field :is(select,input) { min-height: 44px; font-size: 1rem; }
+    .start-job, .retry, .download { min-height: 44px; }
+    .job-reference { display: inline-flex; align-items: center; min-height: 40px; }
+  }
+</style>
