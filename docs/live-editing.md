@@ -17,3 +17,9 @@ The device list loads in pages of 100. Opening a device loads its detailed field
 Device templates preserve references between their BACnet children, including forward links. Each application creates independent object IDs. Project catalogue entries define typed alarm values, state texts and notification classes.
 
 An apparat number occupies a slot within its SPS system, system part and device type. Numbered devices in a system need a valid part and type combination. An unassigned device can retain its number until it is moved into a system. A batch can swap numbers in one transaction. The editor assigns a newly drafted device to the active system when there is one. Reusable templates leave the apparat number open so that the target device can receive its own number.
+
+## Alarm fields and rules
+
+A BACnet object can use an alarm type on its own or a named definition. The type supplies ordered fields, defaults, units, validation and editability. A definition can override supported settings on those assignments. The editor identifies the effective rule and the source of each stored value. Older values without source information are labelled accordingly.
+
+The service checks changes to an alarm schema against existing objects and immutable project template versions before publishing it. Manual values, imported values and defaults retain their meaning across compatible schema revisions. The server resolves the original template version when a planner applies a template in the editor. The workbook importer assigns the import origin. Decimal rule limits travel as text through the browser and are checked without rounding to JavaScript numbers.
