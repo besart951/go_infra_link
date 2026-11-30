@@ -43,7 +43,15 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	}
 	dest := mutate(p, planning.Change{Action: "project.create", Name: "Ziel"}).ID
 	createNode := func(project, kind, parent, name string) string {
-		return mutate(project, planning.Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}).ID
+		c := planning.Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}
+		if kind == "building" {
+			code := "WERK"
+			if project == dest {
+				code = "WEST"
+			}
+			c.Details = &planning.StructureDetails{Code: code, BuildingGroup: 1}
+		}
+		return mutate(project, c).ID
 	}
 	building := createNode(p, "building", "", "Werkhof")
 	cabinet := createNode(p, "cabinet", building, "A1")

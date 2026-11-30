@@ -44,7 +44,11 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 		return r
 	}
 	node := func(kind, parent, name string) Result {
-		return change(Change{Action: "node.create", Kind: kind, Parent: parent, Name: name})
+		c := Change{Action: "node.create", Kind: kind, Parent: parent, Name: name}
+		if kind == "building" {
+			c.Details = &StructureDetails{Code: "WERK", BuildingGroup: 1}
+		}
+		return change(c)
 	}
 	building := node("building", "", "Werkhof")
 	first := node("cabinet", building.ID, "Nord")

@@ -75,6 +75,7 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
     action: "node.create",
     kind: "building",
     name: "Haus Quelle",
+    details: { code: "QUEL", buildingGroup: 1 },
   });
   const cabinet = await setup(path, {
     action: "node.create",
@@ -83,7 +84,12 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
     parentId: building,
   });
   const destinationPath = "/api/projects/" + destination;
-  await setup(destinationPath, { action: "node.create", kind: "building", name: "Haus Ziel" });
+  await setup(destinationPath, {
+    action: "node.create",
+    kind: "building",
+    name: "Haus Ziel",
+    details: { code: "ZIEL", buildingGroup: 1 },
+  });
   await setup(path, {
     action: "node.create",
     kind: "controller",
