@@ -84,8 +84,8 @@
   <OrganizationDialog {title} {session} {close}>
     <form onsubmit={save}>
       {#if mode === "create" || mode === "edit"}
-        <label>Teamname<input required oninput={(event) => validateName(event.currentTarget, 200)} bind:value={name} aria-invalid={session.field === "name"} /></label>
-        <label>Beschreibung<textarea bind:value={description} rows="3" oninput={(event) => event.currentTarget.setCustomValidity([...event.currentTarget.value].length > 10000 ? "Die Beschreibung darf höchstens 10 000 Zeichen enthalten." : "")} aria-invalid={session.field === "description"}></textarea></label>
+        <label>Teamname<input required oninput={(event) => validateName(event.currentTarget, 200)} bind:value={name} aria-invalid={session.field === "name"} aria-describedby={session.field === "name" ? "organization-dialog-error" : undefined} /></label>
+        <label>Beschreibung<textarea bind:value={description} rows="3" oninput={(event) => event.currentTarget.setCustomValidity([...event.currentTarget.value].length > 10000 ? "Die Beschreibung darf höchstens 10 000 Zeichen enthalten." : "")} aria-invalid={session.field === "description"} aria-describedby={session.field === "description" ? "organization-dialog-error" : undefined}></textarea></label>
       {:else if mode === "member"}
         {#if existing}<p>{session.person(personId)}</p>
         {:else}<label>Person<select required bind:value={personId}>

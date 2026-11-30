@@ -9,19 +9,21 @@ import (
 
 func policyChange(ctx context.Context, tx pgx.Tx, a actor, c Command) error {
 	if c.Action != "role.archive" && c.Action != "phase.delete" && !validName(c.Name, 160) {
-		return access.ErrInput
+		return invalidField("name")
+	}
+	if c.Action == "phase.create" || c.Action == "phase.update" {
+		var used bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM organization_phases WHERE tenant_id=$1 AND name=$2 AND ($3 OR id<>$4))", a.tenant, c.Name, c.Action == "phase.create", c.ID).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return invalidField("name")
+		}
 	}
 	switch c.Action {
 	case "phase.create":
-		tag, err := tx.Exec(ctx, `INSERT INTO org_phases(tenant_id,name) SELECT $1,$2 WHERE NOT EXISTS(SELECT 1 FROM organization_phases WHERE tenant_id=$1 AND name=$2)`, a.tenant, c.Name)
-		// Report a duplicate name even when the existing phase is implicit.
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return access.ErrInput
-		}
-		return nil
+		_, err := tx.Exec(ctx, "INSERT INTO org_phases(tenant_id,name) VALUES($1,$2)", a.tenant, c.Name)
+		return err
 	case "phase.update", "phase.delete":
 		var version int64
 		err := tx.QueryRow(ctx, "SELECT version FROM organization_phases WHERE tenant_id=$1 AND id=$2", a.tenant, c.ID).Scan(&version)

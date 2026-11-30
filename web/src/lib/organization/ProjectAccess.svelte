@@ -64,7 +64,7 @@
   <div class="org-heading"><h2 id="current-phase">Aktive Projektphase</h2>
     {#if project.canManage}<button class="secondary" type="button" onclick={() => open("phase")}>Projektphase ändern</button>{/if}
   </div>
-  <p>{session.data?.phases.find((phase) => phase.id === project.phaseId)?.name ?? (project.phaseId ? "Eine Projektphase ist zugeordnet." : "Keine Projektphase zugeordnet")}</p>
+  <p>{project.phaseName ?? session.data?.phases.find((phase) => phase.id === project.phaseId)?.name ?? (project.phaseId ? "Eine Projektphase ist zugeordnet." : "Keine Projektphase zugeordnet")}</p>
 </section>
 <section class="org-panel" aria-labelledby="project-members">
   <div class="org-heading"><h2 id="project-members">Projektbeteiligte</h2>

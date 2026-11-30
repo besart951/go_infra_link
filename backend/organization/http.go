@@ -8,9 +8,18 @@ import (
 	"net/http"
 )
 
+type invalidField string
+
+func (f invalidField) Error() string { return "invalid_value" }
+func (f invalidField) Unwrap() error { return access.ErrInput }
 func failure(w http.ResponseWriter, err error) {
 	var pe *pgconn.PgError
+	var field invalidField
 	switch {
+	case errors.As(err, &field):
+		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": string(field)})
+	case errors.As(err, &pe) && pe.Code == "23505" && (pe.ConstraintName == "org_roles_tenant_id_name_key" || pe.ConstraintName == "org_teams_tenant_id_name_key" || pe.ConstraintName == "org_phases_tenant_id_name_key"):
+		auth.JSON(w, 422, map[string]string{"code": "name_in_use", "field": "name"})
 	case errors.Is(err, errLastOwner):
 		auth.JSON(w, 422, map[string]string{"code": "last_owner"})
 	case errors.Is(err, errInUse), errors.Is(err, errConflict):

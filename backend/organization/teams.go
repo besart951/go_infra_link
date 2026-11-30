@@ -11,8 +11,11 @@ import (
 
 func teamChange(ctx context.Context, tx pgx.Tx, a actor, c Command) error {
 	if c.Action == "team.create" || c.Action == "team.update" {
-		if !validName(c.Name, 200) || utf8.RuneCountInString(c.Description) > 10000 {
-			return access.ErrInput
+		if !validName(c.Name, 200) {
+			return invalidField("name")
+		}
+		if utf8.RuneCountInString(c.Description) > 10000 {
+			return invalidField("description")
 		}
 	}
 	if c.Action == "team.create" {

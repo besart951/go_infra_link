@@ -105,6 +105,45 @@ func TestTeamParticipationAndRevocation(t *testing.T) {
 	if err != nil || !current.Projects[0].CanWrite {
 		t.Fatal("phase write", err)
 	}
+	change(Command{Action: "phase.create", Name: "Abnahme"})
+	var phase string
+	if err := pool.QueryRow(ctx, "SELECT id FROM org_phases WHERE tenant_id=$1 AND name='Abnahme'", tenant).Scan(&phase); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := org.Change(ctx, admin, tenant, project, Command{Action: "phase.update", ID: phase, Version: 1, Name: "Planung"}); !errors.Is(err, access.ErrInput) {
+		t.Fatal("ambiguous phase name", err)
+	}
+	var second string
+	if err := pool.QueryRow(ctx, "INSERT INTO projects(tenant_id,id,name) VALUES($1,gen_random_uuid(),'Werkhof') RETURNING id", tenant).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	var order string
+	if err := pool.QueryRow(ctx, `INSERT INTO billing_orders(request_id,buyer_hash,email,company,plan,monthly_cents,setup_cents,seats,tenant_id,status)
+ VALUES(gen_random_uuid(),$1,'fixture@example.test','Prüfung','starter',14900,0,2,$2,'active') RETURNING id`, access.Digest(issuer), tenant).Scan(&order); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO company_subscriptions VALUES($1,$2,'starter',14900,2,'active')", tenant, order); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE project_members SET role=role WHERE tenant_id=$1", tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO project_members(tenant_id,project_id,person_id,role) SELECT tenant_id,$2,person_id,role FROM project_members WHERE tenant_id=$1 AND role='owner'", tenant, second); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Action = "project.preview"
+	seats, err = org.Change(ctx, admin, tenant, second, cmd)
+	if err != nil || seats.Additional != 0 || seats.Available == nil || *seats.Available != 0 {
+		t.Fatal("occupied second project preview", seats, err)
+	}
+	cmd.Action = "project.assign"
+	if _, err := org.Change(ctx, admin, tenant, second, cmd); err != nil {
+		t.Fatal(err)
+	}
+	var occupied int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM edit_seats WHERE tenant_id=$1", tenant).Scan(&occupied); err != nil || occupied != 2 {
+		t.Fatal("same person used a second seat", occupied, err)
+	}
 	change(Command{Action: "role.archive", ID: roles[0].ID, Version: 2})
 	current, err = users.Workspace(ctx, member)
 	if err != nil || len(current.Projects) != 0 {

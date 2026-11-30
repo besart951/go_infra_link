@@ -133,7 +133,7 @@ func (s Store) State(ctx context.Context, token, tenant, project string) (State,
 				return err
 			}
 			manage = p.Role == "owner" && p.CanWrite
-			err = tx.QueryRow(ctx, `SELECT jsonb_build_object('id',id,'phaseId',phase,'canManage',$3::bool,'members',
+			err = tx.QueryRow(ctx, `SELECT jsonb_build_object('id',id,'phaseId',phase,'phaseName',(SELECT name FROM organization_phases ph WHERE ph.tenant_id=p.tenant_id AND ph.id=p.phase),'canManage',$3::bool,'members',
     CASE WHEN $3 THEN coalesce((SELECT jsonb_agg(jsonb_build_object('personId',m.person_id,'role',m.role,'roleIds',
     CASE WHEN s.person_id IS NOT NULL THEN ARRAY(SELECT role_id FROM project_role_assignments ar WHERE (ar.tenant_id,ar.project_id,ar.person_id)=(m.tenant_id,m.project_id,m.person_id) ORDER BY role_id) END) ORDER BY m.person_id)
     FROM project_members m LEFT JOIN project_role_scopes s USING(tenant_id,project_id,person_id)

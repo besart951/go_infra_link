@@ -21,6 +21,7 @@ export type Phase = { id: string; name: string; version: number };
 export type ProjectAccess = {
   id: string;
   phaseId: string;
+  phaseName?: string;
   canManage: boolean;
   members: { personId: string; role: Role; roleIds: string[] | null }[];
 };
@@ -51,6 +52,8 @@ const errors: Record<string, string> = {
   revision_conflict:
     "Der Eintrag wurde gleichzeitig geändert. Schliessen Sie das Formular und öffnen Sie die aktuelle Version.",
   last_owner: "Das Team braucht mindestens eine Person mit Teamleitung.",
+  invalid_value: "Prüfen Sie den Wert in diesem Feld.",
+  name_in_use: "Dieser Name wird bereits verwendet.",
   in_use: "Dieser Eintrag wird noch verwendet. Ändern Sie zuerst die Zuordnung.",
   invalid_input:
     "Die Angaben konnten nicht gespeichert werden. Prüfen Sie den Namen und Ihre Auswahl.",
