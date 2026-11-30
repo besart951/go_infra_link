@@ -39,10 +39,17 @@ type NewDraft = {
   parentId: string;
   values: Values;
   systemId?: string;
+  templateSource?: { id: string; version: number; index: number };
 };
 type Batch = {
   operationId: string;
-  rows: { id: string; expectedRevision: number; values: Values; delete: boolean }[];
+  rows: {
+    id: string;
+    expectedRevision: number;
+    values: Values;
+    delete: boolean;
+    reconcile?: boolean;
+  }[];
   creates: NewDraft[];
 };
 type StoredEditorDraft = {
@@ -87,7 +94,10 @@ export class ProjectSession {
   private storageScope = "";
   private storageGeneration = editorDraftGeneration();
   private storageReady = $state(false);
-  error = $state<{ rowId: string; field: string; message: string } | null>(null);
+  storageFailed = $state(false);
+  error = $state<{ rowId: string; field: string; alarmFieldId?: string; message: string } | null>(
+    null,
+  );
   pending = $state(false);
   message = $state("");
   count = $derived(Object.keys(this.drafts).length + this.creates.length);
@@ -476,11 +486,13 @@ export class ProjectSession {
       this.serverConflict === row.id ||
       (latest.revision !== draft.base.revision &&
         (draft.delete ||
-          draft.base.values === null ||
-          Object.entries(draft.values).some(([field, value]) => {
-            const key = field as Field;
-            return latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value;
-          })))
+          (draft.base.values !== null &&
+            Object.entries(draft.values).some(([field, value]) => {
+              const key = field as Field;
+              return (
+                latest.values[key] !== draft.base.values?.[key] && latest.values[key] !== value
+              );
+            }))))
     );
   }
 
@@ -589,7 +601,7 @@ export class ProjectSession {
       },
     );
     if (!response.ok) throw new Error("template_unavailable");
-    return this.addTemplateDraft((await response.json()) as TemplateBody, designation);
+    return this.addTemplateDraft((await response.json()) as TemplateBody, designation, template);
   }
 
   async readProfileTemplate(profile: string, template: string, version: string) {
@@ -602,7 +614,7 @@ export class ProjectSession {
     return response.json() as Promise<TemplateBody & { name: string; revision: number }>;
   }
 
-  addTemplateDraft(body: TemplateBody, designation: string) {
+  addTemplateDraft(body: TemplateBody, designation: string, template?: Template) {
     if (!this.canWrite || this.locked) return;
     const values = { ...body.device, designation };
     delete values.number;
@@ -616,7 +628,16 @@ export class ProjectSession {
         if (values.softwareReferenceId)
           values.softwareReferenceId =
             mapping.get(values.softwareReferenceId) ?? values.softwareReferenceId;
-        return { draftId: ids[index], kind: "bacnet", parentId, values };
+        return {
+          draftId: ids[index],
+          kind: "bacnet",
+          parentId,
+          values,
+          templateSource:
+            template && entry.alarm
+              ? { id: template.id, version: template.version, index }
+              : undefined,
+        };
       }),
     ];
     return parentId;
@@ -692,7 +713,7 @@ export class ProjectSession {
     }));
     const creates = this.creates;
     const attempt = this.attempt;
-    writeEditorDraft(
+    this.storageFailed = !writeEditorDraft(
       this.storageScope,
       rows.length || creates.length || attempt ? { rows, creates, attempt } : null,
     );
@@ -720,9 +741,12 @@ export class ProjectSession {
         this.message = "Prüfen Sie den Konflikt in der betroffenen Zeile.";
         return null;
       }
+      const reconcile =
+        !draft.delete && draft.base.values === null && latest.revision !== draft.base.revision;
       rows.push({
         id,
-        expectedRevision: latest.revision,
+        expectedRevision: reconcile ? draft.base.revision : latest.revision,
+        ...(reconcile && { reconcile: true }),
         values: draft.values,
         delete: draft.delete,
       });
@@ -772,7 +796,12 @@ export class ProjectSession {
         } else if (response.status === 422) {
           const message =
             "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.";
-          this.error = { rowId: body.rowId ?? "", field: body.field ?? "", message };
+          this.error = {
+            rowId: body.rowId ?? "",
+            field: body.field ?? "",
+            alarmFieldId: body.alarmFieldId,
+            message,
+          };
           this.message = message;
           if (body.field === "alarm") await this.refreshOptions();
         } else if ([401, 403, 404].includes(response.status)) {

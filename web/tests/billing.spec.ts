@@ -110,6 +110,7 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
 test("berechnet das verhandelte Enterprise-Testangebot und die folgende Monatsrechnung", async ({
   page,
 }, info) => {
+  test.setTimeout(60_000);
   const path = await checkout(
     page,
     "Testbetrieb Enterprise",

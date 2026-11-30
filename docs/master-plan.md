@@ -5,10 +5,10 @@ InfraLink is a standalone SaaS for planning building automation. Build it in thi
 ## Release outcomes
 
 - A confirmed customer or invited colleague can open an editable project on their first sign-in. An unaffiliated prospect can try the same workflow in an isolated demo with synthetic data and a second invite.
-- Field-device and BACnet grids save a valid cell on confirmation. A collaborator sees acknowledged changes without a reload. The editor retains the active cell and local drafts, handles reconnects and presents conflicting edits.
+- Field-device and BACnet grids keep edits as local drafts. The project save action commits the reviewed changes together. A collaborator sees acknowledged changes without a reload. The editor retains the active cell and local drafts, handles reconnects and presents conflicting edits.
 - Each company owns its membership, roles, projects and subscription. A user can belong to multiple companies. Access to records and live events follows authenticated membership and project or phase permissions.
 - The four company subscriptions are Starter CHF 149/month, Professional CHF 349/month, Business CHF 749/month and Enterprise from CHF 1’990/month. All include live editing. Starting assumptions are 2, 5 and 15 editor seats respectively and a negotiated Enterprise limit. Bill onboarding separately or as a single line on the first invoice. Decide its price and tax presentation before accepting payments.
-- The final release preserves agreed existing workflows and data, switches customers one company at a time and removes the InfraLink runtime from CLinks after verification.
+- The current release runs alongside CLinks on the same VM. Any later migration of a customer or retirement of a CLinks service is a separate decision.
 
 ## Architecture and contracts
 
@@ -18,9 +18,9 @@ InfraLink is a standalone SaaS for planning building automation. Build it in thi
 - Use SvelteKit with server-authoritative access. Keep the editor usable with keyboard and touch. Preserve focus across updates and defer reordering while a user is editing. Follow [Stille UI and UX](ui-ux.md).
 - Billing owns company subscription state, the current seat limit and the billing owner. Confirm payment and renewal server-side, process duplicate or late events idempotently and reconcile against the provider. Define read, export and write behavior for overdue and cancelled accounts before launch. Enterprise uses an offer and invoice flow. Verified and reconciled subscription state determines product capacity. Membership and project permissions still govern each operation.
 
-## Pull request sequence
+## Original rebuild sequence
 
-Open each PR when its changes and acceptance evidence exist. Split a row into additional PRs if its acceptance checks can be verified independently. Merge in dependency order.
+Stages 00–09 below record the original rebuild plan. For the current pilot, stage 06 uses local billing fixtures and stage 09 is deferred. The current delivery scope and effort estimates are in the final section. Open each PR when its changes and acceptance evidence exist. Split a row into additional PRs if its acceptance checks can be verified independently. Merge in dependency order.
 
 | PR  | Scope                                         | Acceptance evidence                                                                                                                                                                                                                                                                                                                      |
 | --- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

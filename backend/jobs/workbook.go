@@ -261,7 +261,7 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 			if r.Values[field] == value {
 				continue
 			}
-			change, err := editor.SaveTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, col)})
+			change, err := editor.ImportTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, col)})
 			if err != nil {
 				var conflict editor.Conflict
 				var invalid editor.Invalid

@@ -22,10 +22,18 @@ type RowDraft struct {
 	ExpectedRevision int64             `json:"expectedRevision"`
 	Values           map[string]string `json:"values"`
 	Delete           bool              `json:"delete"`
+	Reconcile        bool              `json:"reconcile,omitempty"`
+}
+
+type DraftTemplate struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Index   int    `json:"index"`
 }
 
 type NewDraft struct {
 	SystemID string            `json:"systemId,omitempty"`
+	Template *DraftTemplate    `json:"templateSource,omitempty"`
 	DraftID  string            `json:"draftId"`
 	Kind     string            `json:"kind"`
 	ParentID string            `json:"parentId"`
@@ -87,7 +95,8 @@ func (s Store) SaveBatch(ctx context.Context, token, project string, batch Batch
 				return ErrOperation
 			}
 			result.Changes = []Change{}
-			return nil
+			result.CreatedIDs, err = replayCreatedIDs(ctx, tx, a, batch)
+			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -111,6 +120,34 @@ func (s Store) SaveBatch(ctx context.Context, token, project string, batch Batch
 		return err
 	})
 	return result, err
+}
+
+// A lost acknowledgement must resolve the same client draft IDs on retry.
+// Only return identities still visible to this actor through this project.
+func replayCreatedIDs(ctx context.Context, tx pgx.Tx, a access.Actor, batch Batch) (map[string]string, error) {
+	if len(batch.Creates) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(batch.Creates))
+	for i, draft := range batch.Creates {
+		ids[i] = draft.DraftID
+	}
+	rows, err := tx.Query(ctx, `SELECT d.draft_id, r.id::text FROM unnest($5::text[]) WITH ORDINALITY AS d(draft_id,pos)
+	  JOIN editor_changes c ON c.tenant_id=$1 AND c.project_id=$2 AND c.actor_id=$3 AND c.operation_id=$4::text||':create:'||(d.pos-1)::text AND c.field='@create'
+	  JOIN project_editor_rows r ON (r.tenant_id,r.project_id,r.id)=(c.tenant_id,c.project_id,c.row_id)`, a.Tenant, a.Project, a.Person, batch.OperationID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	created := make(map[string]string, len(ids))
+	for rows.Next() {
+		var draft, id string
+		if err := rows.Scan(&draft, &id); err != nil {
+			return nil, err
+		}
+		created[draft] = id
+	}
+	return created, rows.Err()
 }
 
 func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, batch Batch) (BatchResult, error) {
@@ -137,10 +174,14 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			values = maps.Clone(values)
 			delete(values, "softwareReferenceId")
 		}
-		change, err := createTxHash(ctx, tx, key, a.Project, NewRow{
+		prior, err := draftAlarmSource(ctx, tx, a, draft)
+		if err != nil {
+			return result, BatchError{draft.DraftID, err}
+		}
+		change, err := createWithOrigin(ctx, tx, key, a.Project, NewRow{
 			Kind: draft.Kind, ParentID: parent, Values: values, SystemID: draft.SystemID,
 			OperationID: fmt.Sprintf("%s:create:%d", batch.OperationID, i),
-		}, false)
+		}, manualAlarm, prior, false)
 		if err != nil {
 			return result, BatchError{draft.DraftID, err}
 		}
@@ -171,12 +212,18 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			return result, access.ErrInput
 		}
 		seen[draft.ID] = true
+		if draft.Reconcile && draft.Delete {
+			return result, access.ErrInput
+		}
 		if draft.Delete {
 			deletingIDs = append(deletingIDs, draft.ID)
 			continue
 		}
 		fields := orderedFields(draft.Values)
-		revision := draft.ExpectedRevision
+		revision, err := expectedBatchRevision(ctx, tx, a, draft)
+		if err != nil {
+			return result, BatchError{draft.ID, err}
+		}
 		var change Change
 		if slices.ContainsFunc(fields, numberingField) {
 			numbers = append(numbers, numberCheck{draft.ID, draft.ID})
@@ -185,10 +232,10 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			if _, typeEdited := draft.Values["apparatId"]; typeEdited {
 				// Both catalog selections form one logical change. Clear the old
 				// dependent type before validating the new part and its new type.
-				cleared, err := saveTxHash(ctx, tx, key, a.Project, Edit{
+				cleared, err := saveWithOrigin(ctx, tx, key, a.Project, Edit{
 					RowID: draft.ID, Field: "apparatId", Value: "", ExpectedRevision: revision,
 					OperationID: fmt.Sprintf("%s:edit:%d:clear-type", batch.OperationID, i),
-				}, false)
+				}, manualAlarm, false)
 				if err != nil {
 					return result, BatchError{draft.ID, err}
 				}
@@ -206,10 +253,10 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 				}
 			}
 			var err error
-			change, err = saveTxHash(ctx, tx, key, a.Project, Edit{
+			change, err = saveWithOrigin(ctx, tx, key, a.Project, Edit{
 				RowID: draft.ID, Field: field, Value: value, ExpectedRevision: revision,
 				OperationID: fmt.Sprintf("%s:edit:%d:%d", batch.OperationID, i, j),
-			}, false)
+			}, manualAlarm, false)
 			if err != nil {
 				return result, BatchError{draft.ID, err}
 			}

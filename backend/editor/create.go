@@ -33,10 +33,12 @@ func CreateTx(ctx context.Context, tx pgx.Tx, token, project string, input NewRo
 }
 
 func CreateTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow) (Change, error) {
-	return createTxHash(ctx, tx, key, project, input, true)
+	return createWithOrigin(ctx, tx, key, project, input, manualAlarm, "", true)
 }
-
-func createTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow, checkNumber bool) (Change, error) {
+func CreateCopiedTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow) (Change, error) {
+	return createWithOrigin(ctx, tx, key, project, input, copiedAlarm, "", true)
+}
+func createWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string, input NewRow, origin alarmOrigin, previousAlarm string, checkNumber bool) (Change, error) {
 	var result Change
 	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
@@ -62,10 +64,14 @@ func createTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 	if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR UPDATE", a.Tenant, project).Scan(&cursor); err != nil {
 		return result, err
 	}
-	var field, assignedSystem string
-	err = tx.QueryRow(ctx, "SELECT cursor,row_after,field,after_value FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field, &assignedSystem)
+	var field, marker string
+	err = tx.QueryRow(ctx, "SELECT cursor,row_after,field,after_value FROM editor_changes WHERE tenant_id=$1 AND project_id=$2 AND actor_id=$3 AND operation_id=$4", a.Tenant, project, a.Person, input.OperationID).Scan(&result.Cursor, &result.Row, &field, &marker)
 	if err == nil {
-		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || assignedSystem != input.SystemID || !maps.Equal(result.Row.Values, input.Values) {
+		matches := marker == input.SystemID && maps.Equal(result.Row.Values, input.Values)
+		if input.Kind == "bacnet" {
+			matches = input.SystemID == "" && sameCreateValues(result.Row.Values, input.Values, marker)
+		}
+		if field != "@create" || result.Row.Kind != input.Kind || result.Row.ParentID != input.ParentID || !matches {
 			return result, ErrOperation
 		}
 		if _, err = StorageProject(ctx, tx, a.Tenant, project, result.Row.ID); err != nil {
@@ -109,13 +115,18 @@ func createTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 		}
 	}
 
-	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: input.Values, Revision: 1}
+	row := Row{Kind: input.Kind, ParentID: input.ParentID, Values: maps.Clone(input.Values), Revision: 1}
 	for field, value := range row.Values {
-		if err := validateField(ctx, tx, a, row, field, value); err != nil {
+		if field == "alarm" && row.Kind == "bacnet" {
+			row.Values[field], err = prepareAlarm(ctx, tx, a.Tenant, value, previousAlarm, origin)
+		} else {
+			err = validateField(ctx, tx, a, row, field, value)
+		}
+		if err != nil {
 			return result, err
 		}
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, storage, input.Kind, input.ParentID, input.Values).Scan(&row.ID)
+	err = tx.QueryRow(ctx, `INSERT INTO editor_rows(tenant_id,project_id,kind,parent_id,fields) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5) RETURNING id::text`, a.Tenant, storage, input.Kind, input.ParentID, row.Values).Scan(&row.ID)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		if pe.Code == "23503" || pe.Code == "22P02" {
@@ -142,7 +153,11 @@ func createTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, in
 		}
 	}
 	result = Change{row, cursor + 1}
-	return result, record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", Value: input.SystemID, OperationID: input.OperationID}, "")
+	marker = input.SystemID
+	if input.Kind == "bacnet" {
+		marker = alarmDigest(input.Values["alarm"])
+	}
+	return result, record(ctx, tx, a, result, Edit{RowID: row.ID, Field: "@create", Value: marker, OperationID: input.OperationID}, "")
 }
 
 func record(ctx context.Context, tx pgx.Tx, a access.Actor, change Change, e Edit, before string) error {

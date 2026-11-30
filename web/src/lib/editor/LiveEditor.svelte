@@ -155,6 +155,7 @@
   {/if}
 
   {#if session.count}
+    {#if session.storageFailed}<p role="alert">Der Browser kann diesen Entwurf nur im geöffneten Editor behalten. Speichern Sie die Änderungen vor dem Verlassen der Seite.</p>{/if}
     <div class="editor-drafts workspace-panel" aria-label="Arbeitsentwurf">
       <span>{session.count} {session.count === 1 ? "Zeile mit Entwurf" : "Zeilen mit Entwürfen"}</span>
       <button type="button" onclick={save} disabled={session.pending || !session.canWrite || session.status !== "live" || (session.unavailable > 0 && !session.locked)}>Entwurf speichern</button>

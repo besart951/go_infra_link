@@ -18,11 +18,14 @@ import (
 func failure(w http.ResponseWriter, err error) {
 	var conflict Conflict
 	var invalid Invalid
+	var alarmField AlarmFieldError
 	var batch BatchError
 	_ = errors.As(err, &batch)
 	switch {
 	case errors.As(err, &conflict):
 		auth.JSON(w, 409, map[string]any{"code": "conflict", "row": conflict.Current, "rowId": batch.ID})
+	case errors.As(err, &alarmField):
+		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": "alarm", "alarmFieldId": alarmField.ID, "rowId": batch.ID})
 	case errors.As(err, &invalid):
 		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field, "rowId": batch.ID})
 	case errors.Is(err, ErrOperation):

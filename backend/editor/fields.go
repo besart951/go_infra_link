@@ -2,7 +2,6 @@ package editor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"regexp"
@@ -12,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/besart951/go_infra_link/backend/access"
-	"github.com/besart951/go_infra_link/backend/alarms"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -150,53 +148,8 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 		}
 	}
 	if field == "alarm" {
-		var binding alarms.Binding
-		if err := json.Unmarshal([]byte(value), &binding); err != nil || !uuidText(binding.DefinitionID) {
-			return Invalid{field}
-		}
-		var revision int64
-		var parent string
-		var metadata alarms.Metadata
-		err := tx.QueryRow(ctx, "SELECT revision,coalesce(parent_id::text,''),metadata FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_definition' FOR SHARE", a.Tenant, binding.DefinitionID).Scan(&revision, &parent, &metadata)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Invalid{field}
-		}
-		if err != nil {
-			return err
-		}
-		if revision != binding.Revision {
-			return Invalid{field}
-		}
-		fields := metadata.EffectiveFields(parent)
-		if len(binding.Values) > len(fields) {
-			return Invalid{field}
-		}
-		ids := make([]string, 0, len(fields))
-		for _, field := range fields {
-			ids = append(ids, field.ID)
-		}
-		rows, err := tx.Query(ctx, "SELECT id::text,coalesce(metadata->>'type','string') FROM planning_catalog WHERE tenant_id=$1 AND kind='alarm_field' AND id::text=ANY($2) FOR SHARE", a.Tenant, ids)
-		if err != nil {
-			return err
-		}
-		expected := make(map[string]string, len(fields))
-		var id, kind string
-		_, err = pgx.ForEachRow(rows, []any{&id, &kind}, func() error { expected[id] = kind; return nil })
-		if err != nil {
-			return err
-		}
-		for _, f := range fields {
-			k, ok := expected[f.ID]
-			v := binding.Values[f.ID]
-			if !ok || (f.Required && v == "") || !alarms.ValueOK(k, v) {
-				return Invalid{field}
-			}
-		}
-		for key := range binding.Values {
-			if _, ok := expected[key]; !ok {
-				return Invalid{field}
-			}
-		}
+		_, err := prepareAlarm(ctx, tx, a.Tenant, value, "", copiedAlarm)
+		return err
 	}
 	return nil
 }

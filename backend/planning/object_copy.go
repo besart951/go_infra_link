@@ -2,13 +2,12 @@ package planning
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+
 	"maps"
 	"strconv"
 
 	"github.com/besart951/go_infra_link/backend/access"
-	"github.com/besart951/go_infra_link/backend/alarms"
+
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/jackc/pgx/v5"
 )
@@ -35,13 +34,13 @@ func instantiateObjects(ctx context.Context, tx pgx.Tx, key []byte, tenant, proj
 		values := maps.Clone(source)
 		delete(values, "softwareReferenceId")
 		if values["alarm"] != "" {
-			alarm, err := currentAlarmForCopy(ctx, tx, tenant, values["alarm"])
+			alarm, err := editor.RefreshTemplateAlarm(ctx, tx, tenant, values["alarm"])
 			if err != nil {
 				return err
 			}
 			values["alarm"] = alarm
 		}
-		change, err := editor.CreateTxHash(ctx, tx, key, project, editor.NewRow{Kind: "bacnet", ParentID: device, Values: values, OperationID: operation + ":child:" + strconv.Itoa(i)})
+		change, err := editor.CreateCopiedTxHash(ctx, tx, key, project, editor.NewRow{Kind: "bacnet", ParentID: device, Values: values, OperationID: operation + ":child:" + strconv.Itoa(i)})
 		if err != nil {
 			return err
 		}
@@ -65,36 +64,4 @@ func instantiateObjects(ctx context.Context, tx pgx.Tx, key []byte, tenant, proj
 		}
 	}
 	return nil
-}
-
-// Refresh only trusted, already-persisted bindings. Editor requests still need the current revision.
-func currentAlarmForCopy(ctx context.Context, tx pgx.Tx, tenant, raw string) (string, error) {
-	var binding alarms.Binding
-	if json.Unmarshal([]byte(raw), &binding) != nil {
-		return "", editor.Invalid{Field: "alarm"}
-	}
-	var metadata alarms.Metadata
-	var revision int64
-	var parent string
-	err := tx.QueryRow(ctx, "SELECT metadata,revision,coalesce(parent_id::text,'') FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_definition' FOR SHARE", tenant, binding.DefinitionID).Scan(&metadata, &revision, &parent)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", editor.Invalid{Field: "alarm"}
-	}
-	if err != nil {
-		return "", err
-	}
-	if binding.Revision == revision {
-		return raw, nil
-	}
-	if binding.Values == nil {
-		binding.Values = map[string]string{}
-	}
-	for _, f := range metadata.EffectiveFields(parent) {
-		if _, exists := binding.Values[f.ID]; !exists {
-			binding.Values[f.ID] = f.Default
-		}
-	}
-	binding.Revision = revision
-	encoded, err := json.Marshal(binding)
-	return string(encoded), err
 }

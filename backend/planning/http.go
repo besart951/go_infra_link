@@ -51,7 +51,7 @@ func post[T any](identity *auth.App, write func(context.Context, string, string,
 func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 	mux.HandleFunc("GET /api/projects/{id}/device-links", get(identity, s.DeviceLinks))
 	mux.HandleFunc("POST /api/projects/{id}/device-links", post(identity, s.DeviceLink))
-	mux.HandleFunc("GET /api/projects/{id}/planning", get(identity, s.State))
+	mux.HandleFunc("GET /api/projects/{id}/planning", get(identity, s.stateForBrowser))
 	mux.HandleFunc("GET /api/projects/{id}/history", get(identity, s.History))
 	mux.HandleFunc("POST /api/projects/{id}/planning", post(identity, s.Change))
 	mux.HandleFunc("POST /api/projects/{id}/templates", post(identity, s.Template))
