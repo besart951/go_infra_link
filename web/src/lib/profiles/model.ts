@@ -35,7 +35,8 @@ export type Finding = {
   detail: string;
   nodeId?: string;
   systemId?: string;
-  designation?: string;
+  deviceId?: string;
+  pointId?: string;
 };
 export type Report = {
   choices: Choice[];
@@ -59,7 +60,15 @@ export function findingLink(project: string, finding: Finding) {
     return "/planung?" + params;
   }
   if (finding.systemId) params.set("system", finding.systemId);
-  if (finding.designation) params.set("suche", finding.designation);
+  if (finding.deviceId) params.set("geraet", finding.deviceId);
+  if (finding.pointId) params.set("objekt", finding.pointId);
+  const fields: Record<string, string> = {
+    "io-documentation": "hardwareQuantity",
+    "state-text": "stateTextId",
+    "electric-documentation": "acdc",
+  };
+  const field = fields[finding.rule];
+  if (field) params.set("feld", field);
   return "/workspace?" + params + "#projekteditor";
 }
 
