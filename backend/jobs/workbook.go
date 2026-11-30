@@ -39,7 +39,7 @@ type bookRow struct {
 func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor) ([]bookRow, error) {
 	rows, err := tx.Query(ctx, `SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,r.fields,
   coalesce(d.system_id::text,''),coalesce(d.type_id::text,''),coalesce(d.alarm_id::text,'')
-  FROM editor_rows r LEFT JOIN device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
+  FROM project_editor_rows r LEFT JOIN project_device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
   WHERE r.tenant_id=$1 AND r.project_id=$2 ORDER BY r.kind DESC,r.id LIMIT 5001`, a.Tenant, a.Project)
 	if err != nil {
 		return nil, err

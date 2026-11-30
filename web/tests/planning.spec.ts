@@ -168,4 +168,31 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   const copy = rows.find((row) => row.values.designation === "T02");
   expect(copy).toBeDefined();
   expect(rows.filter((row) => row.parentId === copy?.id)).toHaveLength(2);
+  const second = await page.request.post(path + "/planning", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { action: "project.create", name: "Bauabschnitt Ost", operationId: crypto.randomUUID() },
+  });
+  expect(second.ok()).toBe(true);
+  await page.reload();
+  const copiedRow = page.getByRole("listitem").filter({ hasText: "T02 · Raumtemperatur" });
+  const disclosure = copiedRow.locator("summary");
+  await disclosure.focus();
+  await disclosure.press("Enter");
+  await copiedRow
+    .getByLabel("Projekt für dieses Feldgerät")
+    .selectOption({ label: "Bauabschnitt Ost" });
+  await copiedRow.getByRole("button", { name: "Projekt zuweisen" }).click();
+  await expect(disclosure).toBeFocused();
+
+  const other = copiedRow.getByRole("listitem").filter({ hasText: "Bauabschnitt Ost" });
+  const unlink = other.getByRole("button", { name: "Direkte Zuordnung lösen" });
+  await unlink.press("Enter");
+  const confirm = other.getByRole("button", { name: "Verknüpfung entfernen" });
+  await expect(confirm).toBeFocused();
+  await other.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(unlink).toBeFocused();
+  await unlink.press("Enter");
+  await confirm.press("Enter");
+  await expect(other).toHaveCount(0);
+  await expect(disclosure).toBeFocused();
 });

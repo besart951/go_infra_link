@@ -29,7 +29,7 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 		return err
 	}
 	var size int
-	if err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM project_facilities WHERE tenant_id=$1 AND project_id=$2)+(SELECT count(*) FROM editor_rows WHERE tenant_id=$1 AND project_id=$2)", from.Tenant, source).Scan(&size); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM project_facilities WHERE tenant_id=$1 AND project_id=$2)+(SELECT count(*) FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2)", from.Tenant, source).Scan(&size); err != nil {
 		return err
 	}
 	if size > 5000 {
@@ -72,13 +72,13 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 		if n.Kind != "system" {
 			continue
 		}
-		devices, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 AND system_id=$3 ORDER BY device_id", from.Tenant, source, n.ID)
+		devices, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 AND system_id=$3 ORDER BY device_id", from.Tenant, source, n.ID)
 		if err != nil {
 			return err
 		}
 		for _, d := range devices {
 			var values map[string]string
-			if err = tx.QueryRow(ctx, "SELECT fields FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3", from.Tenant, source, d.Device).Scan(&values); err != nil {
+			if err = tx.QueryRow(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3", from.Tenant, source, d.Device).Scan(&values); err != nil {
 				return err
 			}
 			prefix := []rune(values["designation"])
@@ -90,7 +90,7 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 			if err != nil {
 				return err
 			}
-			children, err := tx.Query(ctx, "SELECT fields FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", from.Tenant, source, d.Device)
+			children, err := tx.Query(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", from.Tenant, source, d.Device)
 			if err != nil {
 				return err
 			}

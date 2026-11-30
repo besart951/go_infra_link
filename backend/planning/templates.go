@@ -90,11 +90,11 @@ func capture(ctx context.Context, tx pgx.Tx, a access.Actor, c TemplateCommand) 
 	if err := tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2 FOR SHARE", a.Tenant, a.Project).Scan(&cursor); err != nil {
 		return out, err
 	}
-	err := tx.QueryRow(ctx, "SELECT fields FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND kind='device'", a.Tenant, a.Project, c.Device).Scan(&body.Device)
+	err := tx.QueryRow(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND kind='device'", a.Tenant, a.Project, c.Device).Scan(&body.Device)
 	if err != nil {
 		return out, notFound(err)
 	}
-	rows, err := tx.Query(ctx, "SELECT fields FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", a.Tenant, a.Project, c.Device)
+	rows, err := tx.Query(ctx, "SELECT fields FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND parent_id=$3 ORDER BY id", a.Tenant, a.Project, c.Device)
 	if err != nil {
 		return out, err
 	}
@@ -102,7 +102,7 @@ func capture(ctx context.Context, tx pgx.Tx, a access.Actor, c TemplateCommand) 
 	if err != nil {
 		return out, err
 	}
-	assigned, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.Device)
+	assigned, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.Device)
 	if err != nil {
 		return out, err
 	}

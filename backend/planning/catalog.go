@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/jackc/pgx/v5"
 	"math"
 	"strings"
@@ -139,8 +140,12 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 
 func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, error) {
 	var out Result
+	storage, err := editor.StorageProject(ctx, tx, a.Tenant, a.Project, c.ID)
+	if err != nil {
+		return out, err
+	}
 	var kind string
-	if err := tx.QueryRow(ctx, "SELECT kind FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, c.ID).Scan(&kind); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT kind FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, storage, c.ID).Scan(&kind); err != nil {
 		return out, notFound(err)
 	}
 	if kind != "device" {
@@ -164,7 +169,23 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 	if c.Revision < 0 {
 		return out, access.ErrInput
 	}
-	old, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.ID)
+	// Keep a hidden source system private when editing a directly shared device.
+	if storage != a.Project {
+		var hidden bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_assignments d WHERE tenant_id=$1 AND device_id=$2 AND system_id IS NOT NULL AND
+   NOT EXISTS(SELECT 1 FROM project_facilities f WHERE f.tenant_id=d.tenant_id AND f.project_id=$3 AND f.id=d.system_id))`, a.Tenant, c.ID, a.Project).Scan(&hidden); err != nil {
+			return out, err
+		}
+		if hidden {
+			return out, access.ErrDenied
+		}
+	}
+	var visibleBefore []string
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT project_id::text FROM project_devices WHERE tenant_id=$1 AND device_id=$2)`,
+		a.Tenant, c.ID).Scan(&visibleBefore); err != nil {
+		return out, err
+	}
+	old, err := collect[Assignment](ctx, tx, "SELECT "+assignFields+" FROM project_device_assignments WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, a.Project, c.ID)
 	if err != nil {
 		return out, err
 	}
@@ -172,13 +193,21 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 		return out, ErrConflict
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO device_assignments(tenant_id,project_id,device_id,system_id,type_id,alarm_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid)
- ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, a.Project, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
+ ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, storage, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
 	if err != nil {
 		return out, err
 	}
 	var before any
 	if len(old) > 0 {
 		before = old[0]
+	}
+	// Invalidate every affected project once, including tabs in the caller's
+	// project when this change removes its only inherited path to the device.
+	if _, err := tx.Exec(ctx, `SELECT invalidate_editor_stream(s.tenant_id,s.project_id) FROM project_streams s
+        WHERE s.tenant_id=$1 AND (s.project_id::text=ANY($2::text[]) OR EXISTS(
+            SELECT 1 FROM project_devices d WHERE (d.tenant_id,d.project_id)=(s.tenant_id,s.project_id) AND d.device_id=$3))`,
+		a.Tenant, visibleBefore, c.ID); err != nil {
+		return out, err
 	}
 	return out, history(ctx, tx, a, c.ID, "assignment", c.Action, out.Revision, before, Assignment{c.ID, c.Parent, c.Type, c.Alarm, out.Revision})
 }

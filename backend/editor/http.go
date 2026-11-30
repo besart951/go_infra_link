@@ -137,8 +137,10 @@ func (s Store) events(w http.ResponseWriter, r *http.Request, token, project str
 			return
 		}
 		for _, c := range state.Changes {
-			if err = s.deliver(r.Context(), token, project, func(access.Actor) error { return send(w, "change", c, &c.Cursor) }); err != nil {
-				if revoked(err) {
+			if err = s.deliverChange(r.Context(), token, project, c, func() error { return send(w, "change", c, &c.Cursor) }); err != nil {
+				if errors.Is(err, errDetached) {
+					_ = send(w, "reset", struct{}{}, nil)
+				} else if revoked(err) {
 					_ = send(w, "revoked", struct{}{}, nil)
 				}
 				return
