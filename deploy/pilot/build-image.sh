@@ -2,8 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 revision=$(git rev-parse HEAD)
-context=$(mktemp -d)
-trap 'rm -rf -- "$context"' EXIT
+builddir=$(mktemp -d)
+trap 'rm -rf -- "$builddir"' EXIT
+context="$builddir/image"
+mkdir "$builddir/source" "$context"
+git archive "$revision" | tar -x -C "$builddir/source"
+cd "$builddir/source"
+pnpm install --frozen-lockfile
 pnpm --filter @infralink/web build
 for item in 'api .' 'worker ./cmd/worker' 'hash-password ./cmd/fixture-password'; do
   read -r name package <<< "$item"
