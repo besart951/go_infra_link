@@ -74,7 +74,7 @@
       {#if destructive}
         <p>{mode === "role.archive" ? "Firmenrolle" : "Projektphase"} «{target?.name}» {mode === "role.archive" ? "archivieren" : "löschen"}?</p>
       {:else}
-        <label>{roleForm ? "Rollenname" : "Phasenname"}<input required oninput={(event) => validateName(event.currentTarget, 160)} bind:value={name} aria-invalid={session.field === "name"} /></label>
+        <label>{roleForm ? "Rollenname" : "Phasenname"}<input required oninput={(event) => validateName(event.currentTarget, 160)} bind:value={name} aria-invalid={session.field === "name"} aria-describedby={session.field === "name" ? "organization-dialog-error" : undefined} /></label>
         {#if roleForm}
           <fieldset><legend>Rechte je Projektphase</legend>
             <div class="org-matrix">

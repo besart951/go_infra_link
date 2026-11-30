@@ -11,7 +11,10 @@
     element.showModal();
     return () => {
       element.close();
-      if (lastFocus instanceof HTMLElement && lastFocus.isConnected) lastFocus.focus();
+      queueMicrotask(() => {
+        if (lastFocus instanceof HTMLElement && lastFocus.isConnected) lastFocus.focus();
+        else document.querySelector<HTMLElement>("#main-content")?.focus();
+      });
     };
   }
 </script>
@@ -22,6 +25,6 @@
     <h2 id={titleId}>{title}</h2>
     <button class="infra-icon-button" type="button" aria-label="Schliessen" disabled={session.busy} onclick={close}><X size={17} aria-hidden="true" /></button>
   </div>
-  {#if session.error}<p role="alert" class="org-error">{session.error}</p>{/if}
+  {#if session.error}<p id="organization-dialog-error" role="alert" class="org-error">{session.error}</p>{/if}
   {@render children()}
 </dialog>
