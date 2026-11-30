@@ -46,16 +46,23 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 	if root.Kind != "cabinet" || building.Kind != "building" {
 		return access.ErrInput
 	}
-	type child struct{ ID, Parent, Kind, Name, Address string }
-	nodes, err := collect[child](ctx, tx, `WITH RECURSIVE tree AS (SELECT id,parent_id,kind,name,address,1 AS depth FROM facility_nodes WHERE tenant_id=$1 AND id=$2
- UNION ALL SELECT n.id,n.parent_id,n.kind,n.name,n.address,t.depth+1 FROM tree t JOIN facility_nodes n ON n.parent_id=t.id WHERE n.tenant_id=$1)
- SELECT id::text,parent_id::text,kind,name,address FROM tree ORDER BY depth,id`, from.Tenant, cabinet)
+	type child struct {
+		ID, Parent, Kind, Name, Address, SystemType string
+		Details                                     *StructureDetails
+	}
+	nodes, err := collect[child](ctx, tx, `WITH RECURSIVE tree AS (SELECT id,parent_id,kind,name,address,system_type_id,details,1 AS depth FROM facility_nodes WHERE tenant_id=$1 AND id=$2
+ UNION ALL SELECT n.id,n.parent_id,n.kind,n.name,n.address,n.system_type_id,n.details,t.depth+1 FROM tree t JOIN facility_nodes n ON n.parent_id=t.id WHERE n.tenant_id=$1)
+ SELECT id::text,parent_id::text,kind,name,address,coalesce(system_type_id::text,''),nullif(details,'{}') FROM tree ORDER BY depth,id`, from.Tenant, cabinet)
 	if err != nil {
 		return err
 	}
 	mapping := map[string]string{root.Parent: parent}
 	for _, n := range nodes {
-		dest, err := nodeChangeKey(ctx, tx, key, to, Change{Action: "node.create", Kind: n.Kind, Name: n.Name, Address: n.Address, Parent: mapping[n.Parent]})
+		// The copied cabinet receives the next available number in its destination.
+		if n.Kind == "cabinet" && n.Details != nil {
+			n.Details.Number = ""
+		}
+		dest, err := nodeChangeKey(ctx, tx, key, to, Change{Action: "node.create", Kind: n.Kind, Name: n.Name, Address: n.Address, Parent: mapping[n.Parent], Details: n.Details, SystemType: n.SystemType})
 		if err != nil {
 			return err
 		}

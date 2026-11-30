@@ -1,8 +1,12 @@
 package transfer
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+)
 
-const archiveVersion = 2
+const archiveVersion = 3
 
 // Additive revisions let already exported bundles retain their original
 // verification digest until after validation and before transactional import.
@@ -30,6 +34,35 @@ func upgradeBundle(b Bundle) (Bundle, error) {
 			next[t.name] = []json.RawMessage{}
 		} else {
 			next[t.name] = b.Tables[t.name]
+		}
+	}
+	if b.Version < 3 {
+		defaults := map[string]map[string]json.RawMessage{
+			"planning_catalog": {"code": json.RawMessage(`""`), "number_min": json.RawMessage("0"), "number_max": json.RawMessage("0")},
+			"facility_nodes":   {"details": json.RawMessage("{}"), "system_type_id": json.RawMessage("null")},
+		}
+		for table, added := range defaults {
+			var rows []json.RawMessage
+			for _, raw := range next[table] {
+				var row map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &row); err != nil {
+					return b, err
+				}
+				for k, v := range added {
+					if _, ok := row[k]; !ok {
+						row[k] = v
+					}
+				}
+				data, err := json.Marshal(row)
+				if err != nil {
+					return b, err
+				}
+				rows = append(rows, data)
+			}
+			if len(rows) > 0 {
+				slices.SortFunc(rows, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+				next[table] = rows
+			}
 		}
 	}
 	b.Tables = next

@@ -4,6 +4,8 @@ import (
 	"context"
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/jackc/pgx/v5"
+	"math"
+	"strings"
 )
 
 func manager(ctx context.Context, tx pgx.Tx, a access.Actor) (bool, error) {
@@ -36,7 +38,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	var old Entry
 	if c.Action != "catalog.create" {
-		err = tx.QueryRow(ctx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2", a.Tenant, c.ID).Scan(&old.ID, &old.Kind, &old.Name, &old.Parent, &old.Notification, &old.Revision)
+		err = tx.QueryRow(ctx, "SELECT "+catFields+" FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2", a.Tenant, c.ID).Scan(&old.ID, &old.Kind, &old.Name, &old.Parent, &old.Notification, &old.Revision, &old.Code, &old.NumberMin, &old.NumberMax)
 		if err != nil {
 			return out, notFound(err)
 		}
@@ -47,7 +49,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	}
 	if c.Action == "catalog.delete" {
 		var count int
-		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND (body->'assignment'->>'typeId'=$2::uuid::text OR body->'assignment'->>'alarmId'=$2::uuid::text))", a.Tenant, c.ID).Scan(&count)
+		err = tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2)+(SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2))+(SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND (parent_id=$2 OR notification_id=$2))+(SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND (body->'assignment'->>'typeId'=$2::uuid::text OR body->'assignment'->>'alarmId'=$2::uuid::text))", a.Tenant, c.ID).Scan(&count)
 		if err != nil {
 			return out, err
 		}
@@ -63,7 +65,41 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	if !textOK(c.Name) {
 		return out, access.ErrInput
 	}
+	if c.Kind != "system_type" && (c.Code != "" || c.NumberMin != 0 || c.NumberMax != 0) {
+		return out, invalidStructure("code")
+	}
 	switch c.Kind {
+	case "system_type":
+		if c.Parent != "" || c.Notification != "" {
+			return out, access.ErrInput
+		}
+		c.Code = strings.ToUpper(strings.TrimSpace(c.Code))
+		if !typeCode.MatchString(c.Code) {
+			return out, invalidStructure("code")
+		}
+		if c.NumberMin < 1 || c.NumberMin > math.MaxInt32 {
+			return out, invalidStructure("numberMin")
+		}
+		if c.NumberMax < c.NumberMin || c.NumberMax > math.MaxInt32 {
+			return out, invalidStructure("numberMax")
+		}
+		var used bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind='system_type' AND code=$2 AND id::text<>$3)", a.Tenant, c.Code, old.ID).Scan(&used)
+		if err != nil {
+			return out, err
+		}
+		if used {
+			return out, invalidStructure("code")
+		}
+		if old.ID != "" {
+			err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2 AND (details->>'number')::int NOT BETWEEN $3 AND $4)", a.Tenant, old.ID, c.NumberMin, c.NumberMax).Scan(&used)
+			if err != nil {
+				return out, err
+			}
+			if used {
+				return out, invalidStructure("numberMax")
+			}
+		}
 	case "alarm_definition":
 		if err = catalogKind(ctx, tx, a.Tenant, c.Parent, "alarm_field"); err != nil {
 			return out, err
@@ -78,7 +114,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		if c.Notification != "" {
 			return out, access.ErrInput
 		}
-	case "system_part", "alarm_field", "notification_class":
+	case "system_part", "alarm_field", "notification_class", "state_text":
 		if c.Parent != "" || c.Notification != "" {
 			return out, access.ErrInput
 		}
@@ -86,14 +122,14 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		return out, access.ErrInput
 	}
 	if old.ID == "" {
-		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification).Scan(&out.ID, &out.Revision)
+		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id,code,number_min,number_max) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7,$8) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax).Scan(&out.ID, &out.Revision)
 	} else {
-		err = tx.QueryRow(ctx, "UPDATE planning_catalog SET name=$3,parent_id=NULLIF($4,'')::uuid,notification_id=NULLIF($5,'')::uuid,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, c.ID, c.Name, c.Parent, c.Notification).Scan(&out.ID, &out.Revision)
+		err = tx.QueryRow(ctx, "UPDATE planning_catalog SET name=$3,parent_id=NULLIF($4,'')::uuid,notification_id=NULLIF($5,'')::uuid,code=$6,number_min=$7,number_max=$8,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id::text,revision", a.Tenant, c.ID, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax).Scan(&out.ID, &out.Revision)
 	}
 	if err != nil {
 		return out, err
 	}
-	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision}
+	updated := Entry{out.ID, c.Kind, c.Name, c.Parent, c.Notification, out.Revision, c.Code, c.NumberMin, c.NumberMax}
 	var before any
 	if old.ID != "" {
 		before = old

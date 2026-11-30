@@ -16,8 +16,15 @@ async function add(
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   await form.getByLabel("Art", { exact: true }).selectOption(kind);
   await form.getByLabel("Name", { exact: true }).fill(name);
+  if (kind === "building")
+    await form.getByLabel("IWS-Code").fill(name.replace(/[^A-Za-z]/g, "").slice(-4));
   if (parent)
     await form.getByLabel(parent.label, { exact: true }).selectOption({ label: parent.name });
+  if (kind === "system") {
+    await form
+      .getByLabel("Systemtyp", { exact: true })
+      .selectOption({ label: "Demotyp Heizung · 1–19" });
+  }
   await form.getByRole("button", { name: "Speichern" }).click();
   await expect(form).toHaveCount(0);
 }
@@ -35,6 +42,29 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   const path = "/api/projects/" + project.id;
   await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
   await expect(page.getByRole("heading", { name: "Gebäude und Anlagen" })).toBeVisible();
+  const demo = page.getByRole("link", { name: "Demo-Heizung", exact: true });
+  await demo.focus();
+  await demo.press("Enter");
+  await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("SONN_1_HEI");
+  const demoURL = page.url();
+  const demoSystem = new URL(demoURL).searchParams.get("anlage");
+  expect(demoSystem).toBeTruthy();
+  await expect(page.getByRole("link", { name: "Feldgeräte und BACnet öffnen" })).toHaveAttribute(
+    "href",
+    "/workspace?project=" + project.id + "&system=" + demoSystem,
+  );
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Demo-Heizung", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Nicht zugeordnete Feldgeräte öffnen" }),
+  ).toHaveAttribute("href", "/workspace?project=" + project.id + "&system=unassigned");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+  const row = (name: string) =>
+    page.locator(".structure-row").filter({
+      has: page.getByRole("link", { name, exact: true }),
+    });
   let original = "";
   await page.route(
     "**" + path + "/planning",
@@ -50,6 +80,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await page.getByRole("button", { name: "Strukturelement erstellen" }).click();
   const initialForm = page.getByRole("form", { name: "Eintrag bearbeiten" });
   await initialForm.getByLabel("Name", { exact: true }).fill("Haus Nord");
+  await initialForm.getByLabel("IWS-Code").fill("NORD");
   await initialForm.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status")).toContainText("nicht bestätigt");
   const repeat = page.waitForRequest(
@@ -58,16 +89,24 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await initialForm.getByRole("button", { name: "Speichern" }).click();
   expect((await repeat).postDataJSON().operationId).toBe(original);
   await expect(initialForm).toHaveCount(0);
-  await expect(page.getByRole("listitem").filter({ hasText: "Haus Nord" })).toHaveCount(1);
+  await expect(row("Haus Nord")).toHaveCount(1);
   await add(page, "building", "Haus Süd");
-  await add(page, "cabinet", "Schrank Mitte", { label: "Gebäude", name: "Haus Nord" });
+  await page.getByRole("button", { name: "Schaltschrank in Haus Nord erstellen" }).click();
+  const contextForm = page.getByRole("form", { name: "Eintrag bearbeiten" });
+  await expect(
+    contextForm.getByLabel("Gebäude", { exact: true }).locator("option:checked"),
+  ).toHaveText("Haus Nord");
+  await contextForm.getByLabel("Name", { exact: true }).fill("Schrank Mitte");
+  await expect(contextForm.getByLabel("Schaltschranknummer")).toHaveAttribute("placeholder", "1");
+  await contextForm.getByRole("button", { name: "Speichern" }).click();
+  await expect(contextForm).toHaveCount(0);
+  await expect(row("Haus Nord")).toContainText("1 Unterelement");
+  await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("Haus Nord");
   await page.getByRole("button", { name: "Schrank Mitte bearbeiten" }).click();
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   await form.getByLabel("Gebäude", { exact: true }).selectOption({ label: "Haus Süd" });
   await form.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Schrank Mitte" })).toContainText(
-    "Haus Süd",
-  );
+  await expect(row("Schrank Mitte")).toContainText("Haus Süd");
   await page.getByRole("button", { name: "Verlauf", exact: true }).click();
   await page.getByText("Schrank Mitte · Erstellt · Revision 1", { exact: true }).click();
   await page.getByRole("button", { name: "Diesen Stand wiederherstellen" }).click();
@@ -76,11 +115,11 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
     page.getByText("Schrank Mitte · Wiederhergestellt · Revision 3", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Projektstruktur", exact: true }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Schrank Mitte" })).toContainText(
-    "Haus Nord",
-  );
+  await expect(row("Schrank Mitte")).toContainText("Haus Nord");
   await add(page, "controller", "DDC-1", { label: "Schaltschrank", name: "Schrank Mitte" });
   await add(page, "system", "Heizung", { label: "Steuerung", name: "DDC-1" });
+  await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("Haus Nord");
+  await expect(page.getByRole("link", { name: "Feldgeräte und BACnet öffnen" })).toBeVisible();
   await page.getByRole("button", { name: "Katalog", exact: true }).click();
   await add(page, "system_part", "Wärmeerzeugung", undefined, true);
   await add(
