@@ -35,8 +35,11 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await mapping.getByLabel("Feldschlüssel").fill("grenze");
   await mapping.getByLabel("Anzeigegruppe").fill("Heizung");
   await mapping.getByLabel("Vorgabewert", { exact: true }).fill("12");
-  await mapping.getByLabel("Prüfregeln (JSON)").fill('{"min":0,"max":25,"step":0.5}');
+  await mapping.getByLabel("Prüfregeln (JSON)").fill('{"min":0,"max":9007199254740993,"step":0.5}');
   await save();
+  await page.getByRole("button", { name: "Überwachung bearbeiten" }).click();
+  await expect(form.getByLabel("Prüfregeln (JSON)")).toHaveValue(/9007199254740993/);
+  await form.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await item("alarm_definition", "Heizgrenze");
   await form.getByLabel("Alarmtyp", { exact: true }).selectOption({ label: "Überwachung" });
   await expect(form.getByLabel("Felder des Alarmtyps übernehmen")).toBeChecked();
@@ -44,8 +47,13 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await override.getByLabel("Vorgabewert überschreiben").check();
   await override.getByLabel("Abweichender Vorgabewert").fill("15");
   await override.getByLabel("Prüfregeln überschreiben").check();
-  await override.getByLabel("Prüfregeln (JSON)").fill('{"min":0,"max":18,"step":0.5}');
+  await override
+    .getByLabel("Prüfregeln (JSON)")
+    .fill('{"min":-9007199254740993,"max":18,"step":0.5}');
   await save();
+  await page.getByRole("button", { name: "Heizgrenze bearbeiten" }).click();
+  await expect(form.getByLabel("Prüfregeln (JSON)")).toHaveValue(/-9007199254740993/);
+  await form.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await page.getByRole("link", { name: "Feldgeräte & BACnet" }).click();
   await page.getByLabel("Weitere Felder").check();
   const initial = await (await page.request.get(path + "/snapshot")).json();
@@ -54,6 +62,26 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
     .locator('[data-row-id="' + parent + '"]')
     .getByRole("button", { name: "BACnet-Objekte", exact: true })
     .click();
+  const directType = page.getByRole("combobox", { name: "Alarmtyp", exact: true }).first();
+  await directType.selectOption({ label: "Überwachung" });
+  const typeValue = page.getByRole("textbox", { name: "Messgrenze", exact: true });
+  await expect(typeValue).toHaveValue("12");
+  await typeValue.fill("21");
+  await page.getByRole("button", { name: "Entwurf speichern" }).click();
+  await expect
+    .poll(async () => {
+      const rows = (await (await page.request.get(path + "/snapshot")).json()).rows;
+      const alarm = rows.find((r: { values: { alarm?: string } }) => r.values.alarm);
+      if (!alarm) return null;
+      const data = JSON.parse(alarm.values.alarm);
+      return [
+        data.definitionId,
+        !!data.alarmTypeId,
+        Object.values(data.values)[0],
+        Object.values(data.sources)[0],
+      ];
+    })
+    .toEqual([null, true, "21", "user"]);
   await page
     .getByRole("combobox", { name: "Alarmdefinition", exact: true })
     .first()

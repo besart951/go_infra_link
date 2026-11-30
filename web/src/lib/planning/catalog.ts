@@ -17,6 +17,7 @@ export type AlarmOverride = {
   defaultValue?: string;
   unitId?: string;
   validation?: ValidationRules;
+  validationJson?: string;
 };
 export type AlarmField = {
   mappingId?: string;
@@ -24,6 +25,7 @@ export type AlarmField = {
   group?: string;
   editable?: boolean;
   validation?: ValidationRules;
+  validationJson?: string;
   fieldId: string;
   required: boolean;
   defaultValue: string;
@@ -58,6 +60,15 @@ export function effectiveFields(entry: Entry) {
 }
 export function draftMetadata(kind: EntryKind, entry?: Entry): CatalogMetadata {
   const metadata = structuredClone(entry?.metadata ?? {});
+  const preferRuleText = <T extends AlarmField | AlarmOverride>(mapping: T) => {
+    if (mapping.validation !== undefined) {
+      mapping.validationJson ??= JSON.stringify(mapping.validation);
+      delete mapping.validation;
+    }
+    return mapping;
+  };
+  metadata.fields?.forEach(preferRuleText);
+  metadata.overrides?.forEach(preferRuleText);
   if (kind === "state_text")
     return {
       ...metadata,
@@ -69,7 +80,10 @@ export function draftMetadata(kind: EntryKind, entry?: Entry): CatalogMetadata {
   if (kind === "alarm_field") return { ...metadata, type: metadata.type ?? "string" };
   if (kind === "alarm_type") return { ...metadata, fields: metadata.fields ?? [] };
   if (kind === "alarm_definition")
-    return { ...metadata, fields: entry ? structuredClone(effectiveFields(entry)) : [] };
+    return {
+      ...metadata,
+      fields: metadata.fields ?? (entry ? effectiveFields(entry).map(preferRuleText) : []),
+    };
   return metadata;
 }
 export function catalogSummary(item: Entry, entries: Entry[]): string {

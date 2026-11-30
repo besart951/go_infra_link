@@ -26,3 +26,19 @@ func TestRuleFamiliesAndOverrides(t *testing.T) {
 		t.Fatal("invalid regex accepted")
 	}
 }
+
+func TestStateMapRejectsRepeatedKeys(t *testing.T) {
+	for _, raw := range []string{
+		`{"1":"Ein","1":"Aus"}`,
+		`{"1":"Ein","\u0031":"Aus"}`,
+		`{"01":"Ein"}`,
+		`{"16":null}`,
+	} {
+		if ValueOK("state_map", raw) {
+			t.Errorf("accepted invalid state map %s", raw)
+		}
+	}
+	if !ValueOK("state_map", `{"1":"Ein","16":"Aus"}`) {
+		t.Fatal("valid state map rejected")
+	}
+}

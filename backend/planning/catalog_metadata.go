@@ -139,11 +139,11 @@ const catalogUsage = `SELECT
      SELECT 1 FROM jsonb_array_elements(metadata->'fields') f WHERE f->>'fieldId'=$2::uuid::text OR f->>'unitId'=$2::uuid::text))) +
  (SELECT count(*) FROM editor_rows WHERE tenant_id=$1 AND
    ($2::uuid::text IN (fields->>'systemPartId',fields->>'apparatId',fields->>'stateTextId',fields->>'notificationClassId')
-    OR (nullif(fields->>'alarm','')::jsonb)->>'definitionId'=$2::uuid::text OR ((nullif(fields->>'alarm','')::jsonb)->'values') ? $2::uuid::text)) +
+    OR $2::uuid::text IN ((nullif(fields->>'alarm','')::jsonb)->>'definitionId',(nullif(fields->>'alarm','')::jsonb)->>'alarmTypeId') OR ((nullif(fields->>'alarm','')::jsonb)->'values') ? $2::uuid::text)) +
  (SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND
    ($2::uuid::text IN (body->'assignment'->>'typeId',body->'assignment'->>'alarmId',body->'device'->>'systemPartId',body->'device'->>'apparatId') OR EXISTS(
     SELECT 1 FROM jsonb_array_elements(body->'children') c WHERE $2::uuid::text IN
-    (c->>'stateTextId',c->>'notificationClassId',(nullif(c->>'alarm','')::jsonb)->>'definitionId') OR ((nullif(c->>'alarm','')::jsonb)->'values') ? $2::uuid::text)))`
+    (c->>'stateTextId',c->>'notificationClassId',(nullif(c->>'alarm','')::jsonb)->>'definitionId',(nullif(c->>'alarm','')::jsonb)->>'alarmTypeId') OR ((nullif(c->>'alarm','')::jsonb)->'values') ? $2::uuid::text)))`
 
 func validateMappedFields(ctx context.Context, tx pgx.Tx, tenant string, fields []alarms.Field) error {
 	seen := map[string]bool{}

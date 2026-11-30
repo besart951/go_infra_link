@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
 	"github.com/besart951/go_infra_link/backend/access"
 	"github.com/besart951/go_infra_link/backend/alarms"
 	"github.com/jackc/pgx/v5"
@@ -69,23 +70,17 @@ func RefreshTemplateAlarm(ctx context.Context, tx pgx.Tx, tenant, raw string) (s
 	if json.Unmarshal([]byte(raw), &binding) != nil {
 		return "", Invalid{Field: "alarm"}
 	}
-	var metadata alarms.Metadata
-	var revision int64
-	var parent string
-	err := tx.QueryRow(ctx, "SELECT metadata,revision,coalesce(parent_id::text,'') FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_definition' FOR SHARE", tenant, binding.DefinitionID).Scan(&metadata, &revision, &parent)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", Invalid{Field: "alarm"}
-	}
+	schema, err := loadAlarmSchema(ctx, tx, tenant, binding)
 	if err != nil {
 		return "", err
 	}
-	if binding.Revision == revision {
+	if binding.Revision == schema.revision {
 		return raw, nil
 	}
 	if binding.Values == nil {
 		binding.Values = map[string]string{}
 	}
-	for _, f := range metadata.EffectiveFields(parent) {
+	for _, f := range schema.metadata.EffectiveFields(schema.parent) {
 		if _, exists := binding.Values[f.ID]; !exists || binding.Sources[f.ID] == "default" {
 			binding.Values[f.ID] = f.Default
 			if binding.Sources == nil {
@@ -94,7 +89,7 @@ func RefreshTemplateAlarm(ctx context.Context, tx pgx.Tx, tenant, raw string) (s
 			binding.Sources[f.ID] = "default"
 		}
 	}
-	binding.Revision = revision
+	binding.Revision = schema.revision
 	encoded, err := json.Marshal(binding)
 	return string(encoded), err
 }

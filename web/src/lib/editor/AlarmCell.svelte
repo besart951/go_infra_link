@@ -1,9 +1,11 @@
 <script lang="ts">
   import { alarmIssue, effectiveFields } from "$lib/planning/catalog";
+  import AlarmTarget from "./AlarmTarget.svelte";
   import type { EditorRow } from "./model";
   import type { ProjectSession } from "./session.svelte";
   type Binding = {
-    definitionId: string;
+    definitionId: string | null;
+    alarmTypeId?: string;
     revision: number;
     values: Record<string, string>;
     sources?: Record<string, string>;
@@ -51,13 +53,25 @@
   let byId = $derived(
     new Map(session.planning.catalog.map((entry) => [entry.id, entry])),
   );
-  let fields = $derived(definition ? effectiveFields(definition) : []);
-  let stale = $derived(
-    !!definition && definition.revision !== binding?.revision,
+  let types = $derived(
+    session.planning.catalog.filter((entry) => entry.kind === "alarm_type"),
   );
+  let typeId = $derived(
+    binding?.alarmTypeId ?? definition?.metadata?.alarmTypeId ?? "",
+  );
+  let schema = $derived(
+    binding?.definitionId
+      ? definition
+      : types.find((entry) => entry.id === typeId),
+  );
+  let fields = $derived(schema ? effectiveFields(schema) : []);
+  let stale = $derived(!!schema && schema.revision !== binding?.revision);
   function choose(id: string, keep = false) {
-    const next = definitions.find((entry) => entry.id === id);
-    if (!next) {
+    const next = byId.get(id);
+    if (
+      !next ||
+      (next.kind !== "alarm_type" && next.kind !== "alarm_definition")
+    ) {
       session.stage(row, "alarm", "");
       return;
     }
@@ -79,7 +93,9 @@
       row,
       "alarm",
       JSON.stringify({
-        definitionId: next.id,
+        definitionId: next.kind === "alarm_definition" ? next.id : null,
+        alarmTypeId:
+          next.kind === "alarm_type" ? next.id : next.metadata?.alarmTypeId,
         revision: next.revision,
         values,
         sources,
@@ -120,36 +136,30 @@
   }
 </script>
 
-{#if editable}
-  <label class="cell-label" for={fieldId}>Alarmdefinition</label>
-  <select
-    id={fieldId}
-    data-editor-field="alarm"
-    value={binding?.definitionId ?? ""}
-    disabled={inactive}
-    aria-invalid={!!error}
-    aria-describedby={error ? fieldId + "-error" : undefined}
-    onchange={(e) => choose(e.currentTarget.value)}
-  >
-    <option value="">Kein Alarm</option>
-    {#if binding && !definition}<option value={binding.definitionId} disabled
-        >Nicht verfügbar</option
-      >{/if}
-    {#each definitions as entry (entry.id)}<option value={entry.id}
-        >{entry.name}</option
-      >{/each}
-  </select>
-{:else}<span
-    >{definition?.name ?? (binding ? "Nicht verfügbar" : "Kein Alarm")}</span
-  >{/if}
+<AlarmTarget
+  id={fieldId}
+  {types}
+  {definitions}
+  {typeId}
+  definitionId={binding?.definitionId ?? ""}
+  {editable}
+  disabled={inactive}
+  {error}
+  {choose}
+/>
 {#if stale && editable}
-  <p>Die Alarmdefinition hat sich geändert. Prüfen Sie die aktuellen Felder.</p>
+  <p>
+    Das zugeordnete Alarmschema hat sich geändert. Prüfen Sie die aktuellen
+    Felder.
+  </p>
   <button
     class="secondary"
     type="button"
     disabled={inactive}
-    onclick={() => choose(definition!.id, true)}
-    >Definition aktualisieren</button
+    onclick={() => choose(schema!.id, true)}
+    >{binding?.definitionId
+      ? "Definition aktualisieren"
+      : "Alarmtyp aktualisieren"}</button
   >
 {/if}
 {#each fields as assigned (assigned.fieldId)}

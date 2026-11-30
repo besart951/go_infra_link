@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"maps"
 
 	"github.com/besart951/go_infra_link/backend/alarms"
@@ -57,29 +56,26 @@ func prepareAlarm(ctx context.Context, tx pgx.Tx, tenant, raw, previous string, 
 	}
 	invalid := Invalid{Field: "alarm"}
 	var next, old alarms.Binding
-	if len(raw) > 48<<10 || json.Unmarshal([]byte(raw), &next) != nil || !uuidText(next.DefinitionID) {
+	if len(raw) > 48<<10 || json.Unmarshal([]byte(raw), &next) != nil {
 		return "", invalid
 	}
 	if previous != "" && json.Unmarshal([]byte(previous), &old) != nil {
 		return "", invalid
 	}
-	if old.DefinitionID != next.DefinitionID {
+	if old.SchemaID() != next.SchemaID() {
 		old = alarms.Binding{}
 	}
-	var revision int64
-	var parent string
-	var meta alarms.Metadata
-	err := tx.QueryRow(ctx, "SELECT revision,coalesce(parent_id::text,''),metadata FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind='alarm_definition' FOR SHARE", tenant, next.DefinitionID).Scan(&revision, &parent, &meta)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", invalid
-	}
+	schema, err := loadAlarmSchema(ctx, tx, tenant, next)
 	if err != nil {
 		return "", err
 	}
-	if revision != next.Revision {
+	if schema.revision != next.Revision {
 		return "", invalid
 	}
-	fields := meta.EffectiveFields(parent)
+	if next.DefinitionID != "" {
+		next.AlarmTypeID = schema.metadata.AlarmType
+	}
+	fields := schema.metadata.EffectiveFields(schema.parent)
 	ids := make([]string, 0, len(fields))
 	for _, field := range fields {
 		ids = append(ids, field.ID)
@@ -126,7 +122,7 @@ func prepareAlarm(ctx context.Context, tx pgx.Tx, tenant, raw, previous string, 
 			return "", invalid
 		}
 		v, provided := next.Values[f.ID]
-		if !provided && f.Required && !meta.Inherit && !reset[f.ID] {
+		if !provided && f.Required && next.DefinitionID != "" && !schema.metadata.Inherit && !reset[f.ID] {
 			return "", AlarmFieldError{f.ID}
 		}
 		prior, existed := old.Values[f.ID]
@@ -153,7 +149,6 @@ func prepareAlarm(ctx context.Context, tx pgx.Tx, tenant, raw, previous string, 
 			if v != f.Default || edited[f.ID] {
 				return "", AlarmFieldError{f.ID}
 			}
-			source = "default"
 		}
 		rules, err := alarms.ParseRules(kind, f.Validation)
 		if err != nil || f.Required && v == "" || !rules.Accepts(kind, v) {

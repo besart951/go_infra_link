@@ -75,6 +75,9 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	metadata := old.Metadata
 	if c.Metadata != nil {
 		metadata = *c.Metadata
+		if err := normalizeValidationJSON(&metadata); err != nil {
+			return out, err
+		}
 		if err := resolveCatalogSchema(ctx, tx, a.Tenant, old, c.Kind, &metadata); err != nil {
 			return out, err
 		}
@@ -91,6 +94,9 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		case "state_text":
 			return out, invalidStructure("referenceNumber")
 		}
+	}
+	if err = protectStoredAlarms(ctx, tx, a.Tenant, old, c.Parent, metadata); err != nil {
+		return out, err
 	}
 	if changesStoredMeaning(old, c.Parent, metadata) {
 		var count int

@@ -30,7 +30,14 @@ export function writeEditorDraft(scope: string, value: object | null) {
   try {
     if (value) sessionStorage.setItem(prefix + scope, JSON.stringify(value));
     else sessionStorage.removeItem(prefix + scope);
+    return true;
   } catch {
-    // Browser storage limits must not interrupt the in-memory draft.
+    // Do not replay a superseded draft after a quota failure.
+    try {
+      sessionStorage.removeItem(prefix + scope);
+    } catch {
+      /* Storage may be blocked entirely. */
+    }
+    return false;
   }
 }

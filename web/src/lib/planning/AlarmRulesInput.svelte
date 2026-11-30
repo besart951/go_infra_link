@@ -1,13 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { ValidationRules } from "./catalog";
   let {
     value = $bindable(),
     id,
     invalid = false,
-  }: { value?: ValidationRules; id: string; invalid?: boolean } = $props();
+  }: { value?: string; id: string; invalid?: boolean } = $props();
   let draft = $state(
-    untrack(() => (value ? JSON.stringify(value, null, 2) : "")),
+    untrack(() => value ?? ""),
   );
   let error = $state("");
   function edit(input: HTMLTextAreaElement) {
@@ -20,7 +19,7 @@
         (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
       )
         throw new Error();
-      value = parsed;
+      value = parsed === undefined ? undefined : draft;
     } catch {
       error = "Geben Sie ein gültiges JSON-Objekt ein.";
     }

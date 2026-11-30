@@ -94,7 +94,8 @@ func (s Store) SaveBatch(ctx context.Context, token, project string, batch Batch
 				return ErrOperation
 			}
 			result.Changes = []Change{}
-			return nil
+			result.CreatedIDs, err = replayCreatedIDs(ctx, tx, a, batch)
+			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -118,6 +119,34 @@ func (s Store) SaveBatch(ctx context.Context, token, project string, batch Batch
 		return err
 	})
 	return result, err
+}
+
+// A lost acknowledgement must resolve the same client draft IDs on retry.
+// Only return identities still visible to this actor through this project.
+func replayCreatedIDs(ctx context.Context, tx pgx.Tx, a access.Actor, batch Batch) (map[string]string, error) {
+	if len(batch.Creates) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(batch.Creates))
+	for i, draft := range batch.Creates {
+		ids[i] = draft.DraftID
+	}
+	rows, err := tx.Query(ctx, `SELECT d.draft_id, r.id::text FROM unnest($5::text[]) WITH ORDINALITY AS d(draft_id,pos)
+	  JOIN editor_changes c ON c.tenant_id=$1 AND c.project_id=$2 AND c.actor_id=$3 AND c.operation_id=$4::text||':create:'||(d.pos-1)::text AND c.field='@create'
+	  JOIN project_editor_rows r ON (r.tenant_id,r.project_id,r.id)=(c.tenant_id,c.project_id,c.row_id)`, a.Tenant, a.Project, a.Person, batch.OperationID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	created := make(map[string]string, len(ids))
+	for rows.Next() {
+		var draft, id string
+		if err := rows.Scan(&draft, &id); err != nil {
+			return nil, err
+		}
+		created[draft] = id
+	}
+	return created, rows.Err()
 }
 
 func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, batch Batch) (BatchResult, error) {

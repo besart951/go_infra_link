@@ -88,6 +88,7 @@ export class ProjectSession {
   private storageScope = "";
   private storageGeneration = editorDraftGeneration();
   private storageReady = $state(false);
+  storageFailed = $state(false);
   error = $state<{ rowId: string; field: string; alarmFieldId?: string; message: string } | null>(
     null,
   );
@@ -704,7 +705,7 @@ export class ProjectSession {
     }));
     const creates = this.creates;
     const attempt = this.attempt;
-    writeEditorDraft(
+    this.storageFailed = !writeEditorDraft(
       this.storageScope,
       rows.length || creates.length || attempt ? { rows, creates, attempt } : null,
     );

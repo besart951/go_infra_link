@@ -16,7 +16,7 @@
   const names = $derived(
     new Map(entries.map((entry) => [entry.id, entry.name])),
   );
-  type Property = "required" | "defaultValue" | "unitId" | "validation";
+  type Property = "required" | "defaultValue" | "unitId" | "validationJson";
   function apply(id: string, property: Property, value: unknown) {
     const changes = [...(metadata.overrides ?? [])];
     const index = changes.findIndex((change) => change.fieldId === id);
@@ -102,23 +102,23 @@
       <label class="check"
         ><input
           type="checkbox"
-          checked={!!override?.validation}
+          checked={!!override?.validationJson}
           onchange={(e) =>
             apply(
               field.fieldId,
-              "validation",
-              e.currentTarget.checked ? { ...field.validation } : undefined,
+              "validationJson",
+              e.currentTarget.checked ? field.validationJson ?? "{}" : undefined,
             )}
         /> Prüfregeln überschreiben</label
       >
-      {#if override?.validation}
+      {#if override?.validationJson}
         <AlarmRulesInput
           id={"override-rules-" + field.fieldId}
           bind:value={
-            () => override?.validation,
-            (value) => apply(field.fieldId, "validation", value ?? {})
+            () => override?.validationJson,
+            (value) => apply(field.fieldId, "validationJson", value ?? "{}")
           }
-          invalid={invalidField === "fields." + i + ".validation"}
+          invalid={invalidField === "fields." + i + ".validation" || invalidField === "overrides." + (metadata.overrides?.indexOf(override) ?? -1) + ".validation"}
         />
       {/if}
     </fieldset>

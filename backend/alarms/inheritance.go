@@ -7,11 +7,12 @@ import (
 )
 
 type Override struct {
-	ID         string          `json:"fieldId"`
-	Required   *bool           `json:"required,omitempty"`
-	Default    *string         `json:"defaultValue,omitempty"`
-	Unit       *string         `json:"unitId,omitempty"`
-	Validation json.RawMessage `json:"validation,omitempty"`
+	ID             string          `json:"fieldId"`
+	Required       *bool           `json:"required,omitempty"`
+	Default        *string         `json:"defaultValue,omitempty"`
+	Unit           *string         `json:"unitId,omitempty"`
+	Validation     json.RawMessage `json:"validation,omitempty"`
+	ValidationJSON *string         `json:"validationJson,omitempty"`
 }
 
 func Resolve(fields []Field, changes []Override) ([]Field, error) {

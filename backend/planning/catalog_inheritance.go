@@ -83,6 +83,9 @@ func refreshDefinitions(ctx context.Context, tx pgx.Tx, a access.Actor, typ Resu
 		if err = validateMappedFields(ctx, tx, a.Tenant, fields); err != nil {
 			return err
 		}
+		if err = protectStoredAlarms(ctx, tx, a.Tenant, old, old.Parent, next.Metadata); err != nil {
+			return err
+		}
 		if changesStoredMeaning(old, old.Parent, next.Metadata) {
 			var used int
 			if err = tx.QueryRow(ctx, catalogUsage, a.Tenant, old.ID).Scan(&used); err != nil {
@@ -104,10 +107,16 @@ func refreshDefinitions(ctx context.Context, tx pgx.Tx, a access.Actor, typ Resu
 
 // Field and unit labels are part of the displayed schema. Refresh the version of every affected consumer.
 func refreshSchemaUsers(ctx context.Context, tx pgx.Tx, a access.Actor, id string) error {
-	entries, err := collect[Entry](ctx, tx, "SELECT "+catFields+` FROM planning_catalog WHERE tenant_id=$1 AND
-  (kind='alarm_type' OR kind='alarm_definition' AND metadata->>'useTypeFields' IS DISTINCT FROM 'true')
-  AND (parent_id::text=$2 OR EXISTS (SELECT 1 FROM jsonb_array_elements(metadata->'fields') f
-     WHERE f->>'fieldId'=$2 OR f->>'unitId'=$2)) ORDER BY id FOR UPDATE`, a.Tenant, id)
+	entries, err := collect[Entry](ctx, tx, "SELECT "+catFields+` FROM planning_catalog AS consumer
+  WHERE tenant_id=$1 AND kind IN ('alarm_type','alarm_definition')
+    AND (parent_id::text=$2 OR EXISTS (SELECT 1 FROM jsonb_array_elements(metadata->'fields') f
+      WHERE f->>'fieldId'=$2 OR f->>'unitId'=$2))
+    AND (kind='alarm_type' OR metadata->>'useTypeFields' IS DISTINCT FROM 'true' OR NOT EXISTS (
+      SELECT 1 FROM planning_catalog typ WHERE typ.tenant_id=consumer.tenant_id AND typ.kind='alarm_type'
+        AND typ.id::text=consumer.metadata->>'alarmTypeId'
+        AND (typ.parent_id::text=$2 OR EXISTS (SELECT 1 FROM jsonb_array_elements(typ.metadata->'fields') f
+          WHERE f->>'fieldId'=$2 OR f->>'unitId'=$2))))
+  ORDER BY id FOR UPDATE`, a.Tenant, id)
 	if err != nil {
 		return err
 	}

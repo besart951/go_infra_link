@@ -43,3 +43,19 @@ The first live editing milestone is PR 04. An end-to-end paid pilot follows PR 0
 - Every PR lists its expected behavior, evidence and recovery path. Review against [repository instructions](../AGENTS.md) and this plan. Fix findings before merging. CI uses synthetic data and disposable dependencies.
 - Before migrating a company, freeze legacy writes, drain or reconcile its jobs and save a verified backup. Import, cross-check counts and samples, reconcile subscriptions and open the new app for that company. Repeat in waves.
 - If checks fail before opening writes, resume CLinks after recording the failed migration. After opening writes, pause InfraLink writes and reconcile the new records before any switch back. Confirm data ownership, customer acceptance and billing continuity before retiring CLinks paths. Production data, external infrastructure and access-boundary changes need explicit authorisation under the repository instructions.
+
+## Original workflows and Swiss GA planning
+
+Milestone 12 tracks the standalone implementation against CLinks reference `a3d83367`. Active AI time estimates below cover each stage from implementation through regression review. They exclude hosted CI queues and review by a project engineer.
+
+| Stage                                                                                      | Deliverable                                                                                                         | Estimated active AI time |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| [Organisation](https://github.com/besart951/go_infra_link/issues/88)                       | Team ownership, phased company roles, read/write access, seat previews and live revocation                          | 4–8 hours                |
+| [Facilities](https://github.com/besart951/go_infra_link/issues/89)                         | Typed building, cabinet, SPS controller and system type, demo hierarchy, scoped navigation                          | 4–8 hours                |
+| [Shared field devices](https://github.com/besart951/go_infra_link/issues/90)               | A canonical device with direct and inherited visibility, scoped history and live invalidation across projects       | 5–10 hours               |
+| [BACnet editor](https://github.com/besart951/go_infra_link/issues/91)                      | Paged devices, typed alarms, keyboard and touch editing, explicit atomic save, draft recovery and conflict handling | 10–18 hours              |
+| [Swiss GA profiles](https://github.com/besart951/go_infra_link/issues/94)                  | Versioned ETH and KBOB planning checks, repair links, per-system CSV and local example templates                    | 3–6 hours                |
+| [Alarm types](https://github.com/besart951/go_infra_link/issues/99)                        | Typed field assignments, validation rules, field origin and compatible template upgrades                            | 3–6 hours                |
+| [Acceptance and parallel deployment](https://github.com/besart951/go_infra_link/issues/92) | Browser comparisons, historical workbook/archive checks, verified restore and the isolated InfraLink rollout        | 3–6 hours                |
+
+The current deployment plan runs InfraLink and CLinks in parallel on the same VM. InfraLink has independent application services, identity storage, database and a dedicated HTTPS hostname. Existing CLinks projects continue serving their users. Legacy retirement remains a separate future decision. The [GA profile source register](ga-profile-sources.md) names each edition and the checks that require project-specific engineering acceptance.

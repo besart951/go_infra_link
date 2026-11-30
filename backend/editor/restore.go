@@ -55,6 +55,18 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 		if k == "number" && v == current.Values[k] {
 			continue
 		}
+		if k == "alarm" && v != "" && desired.Kind == "bacnet" {
+			currentSchema, err := RefreshTemplateAlarm(ctx, tx, a.Tenant, v)
+			if err != nil {
+				return out, err
+			}
+			binding, err := prepareAlarm(ctx, tx, a.Tenant, currentSchema, "", copiedAlarm)
+			if err != nil {
+				return out, err
+			}
+			desired.Values[k] = binding
+			continue
+		}
 		if err = validateField(ctx, tx, a, desired, k, v); err != nil {
 			return out, err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/besart951/go_infra_link/backend/access"
@@ -40,7 +41,7 @@ func TestEditorBatchAddressSwapRollbackAndReplay(t *testing.T) {
 		t.Fatalf("referenced label for reconciled child: %+v, %v", page.References, err)
 	}
 	replay, err := s.SaveBatch(ctx, token, ws.ProjectID, batch)
-	if err != nil || len(replay.Changes) != 0 {
+	if err != nil || len(replay.Changes) != 0 || !maps.Equal(replay.CreatedIDs, created.CreatedIDs) {
 		t.Fatalf("replay: %+v, %v", replay, err)
 	}
 	batch.Creates[0].Values["name"] = "Anderer Name"

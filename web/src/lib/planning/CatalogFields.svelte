@@ -312,7 +312,7 @@
           >
           <AlarmRulesInput
             id={"catalog-fields." + i + ".validation"}
-            bind:value={field.validation}
+            bind:value={field.validationJson}
             invalid={invalidField === "fields." + i + ".validation"}
           />
           <div class="planning-actions">
