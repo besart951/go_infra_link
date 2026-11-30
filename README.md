@@ -51,3 +51,5 @@ The checked-in skills are pinned to upstream revisions. Update the shared copies
 | Go, Go spec reviewer and filesystem operations | [spf13/go-skills](https://github.com/spf13/go-skills/tree/383c2f8916313b7f1260a6d15d92a468e4ecc89e)                                                              | [MIT](.agents/licenses/go-skills.txt)                  |
 
 UI work follows the [Stille-based UI and UX rules](docs/ui-ux.md).
+
+For a persistent pilot alongside other applications on a VM, use the [isolated SSH pilot](deploy/pilot/README.md).

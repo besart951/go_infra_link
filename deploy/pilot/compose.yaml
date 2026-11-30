@@ -1,0 +1,97 @@
+name: infralink-pilot
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "2" }
+  security_opt: [no-new-privileges:true]
+
+services:
+  web:
+    <<: *service
+    image: ${PILOT_IMAGE:?set PILOT_IMAGE}
+    entrypoint: [nginx, -g, "daemon off;"]
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp:size=8m]
+    cap_drop: [ALL]
+    mem_limit: 48m
+    cpus: 0.25
+    ports: ["127.0.0.1:19870:19870"]
+  database:
+    <<: *service
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    env_file: ./private/database.env
+    command: [postgres, -c, shared_buffers=32MB, -c, max_connections=24]
+    mem_limit: 224m
+    cpus: 0.60
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-infralink.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, infralink]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  identity:
+    <<: *service
+    image: ghcr.io/dexidp/dex:v2.45.1@sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462
+    command: [dex, serve, /etc/dex/pilot.yaml]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp:size=8m]
+    volumes:
+      - identity:/var/dex
+      - ./private/dex.yaml:/etc/dex/pilot.yaml:ro
+    mem_limit: 80m
+    cpus: 0.25
+    healthcheck:
+      test:
+        [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:5556/oidc/.well-known/openid-configuration]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    <<: *service
+    image: ${PILOT_IMAGE:?set PILOT_IMAGE}
+    entrypoint: [/opt/infralink/api]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: service:web
+    env_file: [./private/app.env, ./private/oidc.env]
+    environment:
+      GOMEMLIMIT: 80MiB
+      INFRALINK_LISTEN: "127.0.0.1:8780"
+      INFRALINK_PUBLIC_ORIGIN: "http://127.0.0.1:19870"
+      INFRALINK_OIDC_ISSUER: "http://127.0.0.1:19870/oidc"
+      INFRALINK_OIDC_CLIENT_ID: infralink-pilot
+    mem_limit: 112m
+    cpus: 0.5
+    depends_on:
+      web: { condition: service_started, restart: true }
+      database: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8780/health/ready]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *service
+    image: ${PILOT_IMAGE:?set PILOT_IMAGE}
+    entrypoint: [/opt/infralink/worker]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    env_file: ./private/app.env
+    environment: { GOMEMLIMIT: 60MiB }
+    mem_limit: 80m
+    cpus: 0.25
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  postgres:
+  identity:
