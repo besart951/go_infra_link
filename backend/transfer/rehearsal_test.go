@@ -13,6 +13,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/billing"
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/editor"
+	"github.com/besart951/go_infra_link/backend/jobs"
 	"github.com/besart951/go_infra_link/backend/planning"
 	"github.com/besart951/go_infra_link/backend/testdb"
 	"github.com/jackc/pgx/v5"
@@ -81,6 +82,14 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	legacy := newLegacyTrial(t, isolated(t, base), tenant, project, device.Row.ID, b.TenantID)
+	otherLegacy := legacy
+	otherLegacy.scope.Company = b.TenantID
+	otherLegacy.scope.ApplicationTenant = otherTrialScope
+	initialName, initialVersion := legacy.read(t)
+	if initialName != device.Row.Values["name"] || initialVersion != device.Row.Revision {
+		t.Fatal("independent native device mapping")
+	}
 	_, err = (editor.Store{Pool: source}).Create(ctx, token, project, editor.NewRow{Kind: "bacnet", ParentID: device.Row.ID, Values: map[string]string{"fixedText": "Wert", "softwareType": "AI", "softwareNumber": "0"}, OperationID: rand.Text()})
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +106,21 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if _, err = (access.Store{Pool: source}).StartSession(ctx, second, access.Digest(invite)); err != nil {
 		t.Fatal(err)
 	}
+	worker := jobs.Store{Pool: source}
+	if _, err := worker.Admit(ctx, token, project, jobs.Request{Kind: "export", Operation: rand.Text()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Freeze(ctx, source, tenant, true); !errors.Is(err, ErrActive) {
+		t.Fatal("queued work accepted for freeze", err)
+	}
+	snap, err := (editor.Store{Pool: source}).Snapshot(ctx, token, project)
+	if err != nil || !snap.CanWrite {
+		t.Fatal("aborted freeze changed permissions", err)
+	}
+	if ran, err := worker.Next(ctx); !ran || err != nil {
+		t.Fatal("worker drain", err)
+	}
+	legacy.freeze(t, true)
 	// Before target writes: reject a mixed package and resume on the source.
 	if err = Freeze(ctx, source, tenant, true); err != nil {
 		t.Fatal(err)
@@ -130,11 +154,17 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err = Freeze(ctx, source, tenant, false); err != nil {
 		t.Fatal(err)
 	}
+	legacy.freeze(t, false)
 	command := editor.Edit{RowID: device.Row.ID, Field: "name", Value: "Freigegeben", ExpectedRevision: device.Row.Revision, OperationID: rand.Text()}
 	confirmed, err := (editor.Store{Pool: source}).Save(ctx, token, project, command)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sourceChange := legacy.acknowledged(t, source, command.OperationID)
+	if err := legacy.save(ctx, sourceChange, false); err != nil {
+		t.Fatal("aborted cutover source edit", err)
+	}
+	legacy.freeze(t, true)
 	// Open the target only after matching counts, identities and the frozen digest.
 	if err = Freeze(ctx, source, tenant, true); err != nil {
 		t.Fatal(err)
@@ -144,9 +174,14 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Exercise the CLinks three-part ownership envelope and historic ID map.
-	scope := LegacyScope{Application: "1b3317cf-e459-4630-babb-c482af734fd0", Company: "legacy-company-alder", ApplicationTenant: "legacy-application-tenant-alder"}
+	scope := legacy.scope
 	mapped := LegacyExport{Scope: scope, Target: tenant, SourceCounts: map[string]int{}}
 	sourceNames := map[string]string{"tenants": "application_tenants", "projects": "infralink_projects", "project_members": "infralink_project_members", "identities": "users", "editor_rows": "infralink_facilities_and_bacnet_objects", "template_versions": "infralink_object_templates", "editor_changes": "infralink_entity_history", "company_subscriptions": "company_package_subscriptions"}
+	var nativeCount int
+	if err := legacy.pool.QueryRow(ctx, "SELECT count(*) FROM infralink_facilities WHERE application_id=$1 AND application_tenant_id=$2 AND tenant_id=$3 AND kind='field_device'", legacy.scope.Application, legacy.scope.ApplicationTenant, legacy.scope.Company).Scan(&nativeCount); err != nil || nativeCount != 1 {
+		t.Fatal("source count", err)
+	}
+	mapped.SourceCounts["infralink_facilities"] = nativeCount
 	for table, rows := range baseline.Tables {
 		source := sourceNames[table]
 		if source == "" {
@@ -154,7 +189,25 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 		}
 		mapped.SourceCounts[source] = len(rows)
 		for i, r := range rows {
-			mapped.Mappings = append(mapped.Mappings, Mapping{scope, source, fmt.Sprint(i + 1), table, r})
+			sourceName, key := source, fmt.Sprint(i+1)
+			if table == "editor_rows" {
+				var src map[string]any
+				if err := json.Unmarshal(r, &src); err != nil {
+					t.Fatal(err)
+				}
+				if src["id"] == legacy.device {
+					sourceName, key = "infralink_facilities", legacy.device
+					mapped.SourceCounts[source]--
+					name, revision := legacy.read(t)
+					src["fields"].(map[string]any)["name"] = name
+					src["revision"] = revision
+					r, err = json.Marshal(src)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			mapped.Mappings = append(mapped.Mappings, Mapping{scope, sourceName, key, table, r})
 		}
 	}
 	normalized, err := NormalizeLegacy(mapped, scope, tenant)
@@ -220,16 +273,32 @@ func TestTwoCompanyCutoverAndReturn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	targetChange := legacy.acknowledged(t, target, patch.OperationID)
+	if err := legacy.save(ctx, targetChange, false); !errors.Is(err, ErrActive) {
+		t.Fatal("legacy write crossed freeze", err)
+	}
+	otherChange := targetChange
+	otherChange.before = "Temperatur"
+	otherChange.after = "Andere Firma"
+	otherChange.previous = 1
+	if err := otherLegacy.save(ctx, otherChange, false); err != nil {
+		t.Fatal("other company source edit", err)
+	}
 	if err = Import(ctx, source, tenant, recovery, "incorrect-baseline"); !errors.Is(err, ErrChanged) {
 		t.Fatal("unverified rollback", err)
 	}
 	if err = Import(ctx, source, tenant, recovery, baseline.Digest); err != nil {
 		t.Fatal(err)
 	}
+	if err := legacy.save(ctx, targetChange, true); err != nil {
+		t.Fatal("legacy return", err)
+	}
+	legacy.compareReturn(t, targetChange, otherLegacy)
 	returned, err := Export(ctx, source, tenant)
 	if err != nil || returned.Digest != recovery.Digest || len(returned.Tables["billing_invoices"]) != 1 {
 		t.Fatal("return checks", err)
 	}
+	legacy.freeze(t, false)
 	if err = Freeze(ctx, source, tenant, false); err != nil {
 		t.Fatal(err)
 	}
