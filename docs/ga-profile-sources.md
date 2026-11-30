@@ -2,10 +2,10 @@
 
 Die Projektprüfung vergleicht den in InfraLink erfassten Datenstand mit ausgewählten, dokumentierten Prüfregeln. Auftraggebende legen die für ihr Projekt gültigen Vorgaben fest. Die Projektprüfung ist ein Arbeitsschritt für GA- und Elektroplanung. Fachliche Freigaben, Messungen sowie Funktions- und Abnahmeprüfungen erfolgen im jeweiligen Projekt.
 
-| Prüfprofil | Herausgeber und Ausgabe | In InfraLink nachvollziehbare Prüfschritte |
-| --- | --- | --- |
+| Prüfprofil                           | Herausgeber und Ausgabe                                                  | In InfraLink nachvollziehbare Prüfschritte                                                                                                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ETH Zürich · GA-Planungsabgleich, v1 | ETH Zürich, Richtlinie Gebäudeautomation, Leistungsbeschreibung V2023-01 | Vorhandene IP-Adresse und Subnetzmaske pro Automationsstation, Projektzuordnung der Feldgeräte und anlagenweise Datenpunktliste. Geplante Hardwaresignale mit Kanalzahl und erfasste Anschlussdaten dienen der Vorbereitung für die Abstimmung mit dem Elektroplan. |
-| KBOB · BACnet-Planungsabgleich, v1 | KBOB, Leitfaden zur KBOB-Empfehlung BACnet Anwendung v2.0, Juli 2021 | Dokumentierter Standort der Automationsstation und Verknüpfung zu Zustandstexten bei BI, BV, MI und MV. Device-Instanz, Objektname und Ereignistexte bleiben fachliche Prüfschritte. |
+| KBOB · BACnet-Planungsabgleich, v1   | KBOB, Leitfaden zur KBOB-Empfehlung BACnet Anwendung v2.0, Juli 2021     | Dokumentierter Standort der Automationsstation und Verknüpfung zu Zustandstexten bei BI, BV, MI und MV. Device-Instanz, Objektname und Ereignistexte bleiben fachliche Prüfschritte.                                                                                |
 
 ## ETH Zürich
 
