@@ -172,7 +172,7 @@
         <div>
           <h1><FolderOpen size={22} aria-hidden="true" />{project?.name ?? "Projekte"}</h1>
           {#if project}
-            <p>{roleNames[project.role]}{project.canWrite ? "" : " · Schreibgeschützt"}</p>
+            <p><span>{roleNames[project.role]}</span></p>
           {/if}
         </div>
         {#if inviteToken}

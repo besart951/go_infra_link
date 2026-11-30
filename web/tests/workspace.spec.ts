@@ -87,7 +87,7 @@ test("wählt bei mehreren Mandanten den Arbeitsbereich und meldet die Sitzung ab
     signedIn = false;
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/workspace");
+  await page.goto("/workspace?project=raum");
   await expect(
     page.getByText("Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten."),
   ).toBeVisible();

@@ -20,6 +20,7 @@
   margin: 24px 0 12px;
 }
 .editor-scroll {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
