@@ -1,0 +1,15 @@
+services:
+  web:
+    networks:
+      default: {}
+      ingress:
+        aliases: [infralink-pilot-web]
+  api:
+    environment:
+      INFRALINK_PUBLIC_ORIGIN: https://infralink.clinks.ch
+      INFRALINK_OIDC_ISSUER: https://infralink.clinks.ch/oidc
+
+networks:
+  ingress:
+    external: true
+    name: clinks-ingress
