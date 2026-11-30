@@ -1,24 +1,22 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { type Snippet } from "svelte";
   import X from "@lucide/svelte/icons/x";
   import type { Organization } from "./session.svelte";
   let { title, session, close, children }: {
     title: string; session: Organization; close: () => void; children: Snippet;
   } = $props();
-  let dialog: HTMLDialogElement;
   const titleId = $props.id();
-  onMount(() => {
+  function openDialog(element: HTMLDialogElement) {
     const lastFocus = document.activeElement;
-    const element = dialog;
     element.showModal();
     return () => {
       element.close();
       if (lastFocus instanceof HTMLElement && lastFocus.isConnected) lastFocus.focus();
     };
-  });
+  }
 </script>
 
-<dialog bind:this={dialog} class="org-dialog" aria-labelledby={titleId}
+<dialog {@attach openDialog} class="org-dialog" aria-labelledby={titleId}
   oncancel={(event) => { event.preventDefault(); if (!session.busy) close(); }}>
   <div class="org-dialog-heading">
     <h2 id={titleId}>{title}</h2>
