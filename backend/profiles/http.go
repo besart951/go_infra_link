@@ -56,7 +56,7 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="infralink-ga-datenpunkte.csv"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="infralink-datenpunkte-`+report.Profile.ID+`.csv"`)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		if _, err := io.WriteString(w, "\ufeff"); err != nil {

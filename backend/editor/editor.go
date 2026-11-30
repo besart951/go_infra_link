@@ -85,6 +85,10 @@ func SaveTx(ctx context.Context, tx pgx.Tx, token, project string, e Edit) (Chan
 }
 
 func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit) (Change, error) {
+	return saveTxHash(ctx, tx, key, project, e, true)
+}
+
+func saveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Edit, checkNumber bool) (Change, error) {
 	var saved Change
 	a, err := access.ScopeHash(ctx, tx, key, project)
 	if err != nil {
@@ -146,6 +150,11 @@ func SaveTxHash(ctx context.Context, tx pgx.Tx, key []byte, project string, e Ed
 	}
 	if err != nil {
 		return saved, err
+	}
+	if checkNumber && row.Kind == "device" && numberingField(e.Field) && before != e.Value {
+		if err := ValidateApparatNumber(ctx, tx, a.Tenant, row.ID); err != nil {
+			return saved, err
+		}
 	}
 	saved = Change{Row: row, Cursor: cursor + 1}
 	return saved, record(ctx, tx, a, saved, e, before)

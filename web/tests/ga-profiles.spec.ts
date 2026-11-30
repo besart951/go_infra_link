@@ -22,7 +22,9 @@ test("prüft GA-Profile, exportiert die Datenpunktliste und speichert eine Vorla
   await expect(list.getByText("Raumtemperatur", { exact: true }).first()).toBeVisible();
   const downloaded = page.waitForEvent("download");
   await page.getByRole("link", { name: "CSV herunterladen" }).click();
-  expect((await downloaded).suggestedFilename()).toBe("infralink-ga-datenpunkte.csv");
+  expect((await downloaded).suggestedFilename()).toBe(
+    "infralink-datenpunkte-eth-planungsabgleich-2023-v1.csv",
+  );
   const csv = await page.request.get(api + "/profiles/eth-planungsabgleich-2023-v1/points.csv");
   expect(await csv.text()).toContain("Demo-Heizung;T01;Raumtemperatur");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

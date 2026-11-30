@@ -45,7 +45,7 @@ func TestCustomerConversionCreationAndRevokedDelivery(t *testing.T) {
 	if err != nil || ws.TenantID != paid.Tenant || ws.ProjectID != paid.Project || ws.TenantID == old.TenantID {
 		t.Fatalf("conversion landing %v %+v", err, ws)
 	}
-	newDevice := NewRow{"device", "", map[string]string{"designation": "R01", "name": "Raumfühler"}, rand.Text()}
+	newDevice := NewRow{Kind: "device", Values: map[string]string{"designation": "R01", "name": "Raumfühler"}, OperationID: rand.Text()}
 	device, err := s.Create(ctx, token, paid.Project, newDevice)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestCustomerConversionCreationAndRevokedDelivery(t *testing.T) {
 		t.Fatal("duplicate creation", err)
 	}
 	values := map[string]string{"fixedText": strings.Repeat("ü", 250), "softwareType": "LP", "softwareNumber": "0"}
-	child, err := s.Create(ctx, token, paid.Project, NewRow{"bacnet", device.Row.ID, values, rand.Text()})
+	child, err := s.Create(ctx, token, paid.Project, NewRow{Kind: "bacnet", ParentID: device.Row.ID, Values: values, OperationID: rand.Text()})
 	if err != nil || child.Cursor != 2 {
 		t.Fatal("linked object", err)
 	}

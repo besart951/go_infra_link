@@ -137,6 +137,7 @@ func applyTemplate(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 		return out, notFound(err)
 	}
 	body.Device["designation"] = c.Name
+	delete(body.Device, "number")
 	device, err := editor.CreateTx(ctx, tx, token, a.Project, editor.NewRow{Kind: "device", Values: body.Device, OperationID: c.Operation + ":device"})
 	if err != nil {
 		return out, err

@@ -122,7 +122,13 @@ func readData(ctx context.Context, tx pgx.Tx, actor access.Actor) (data, error) 
 		return out, errTooLarge
 	}
 
-	rows, err = tx.Query(ctx, `SELECT r.id::text,coalesce(r.parent_id::text,''),coalesce(a.system_id::text,''),r.fields
+	rows, err = tx.Query(ctx, `SELECT r.id::text,coalesce(r.parent_id::text,''),coalesce(a.system_id::text,''),
+       CASE WHEN r.kind='device' THEN jsonb_strip_nulls(jsonb_build_object(
+           'designation',r.fields->'designation','name',r.fields->'name','power',r.fields->'power',
+           'amperage',r.fields->'amperage','acdc',r.fields->'acdc','phases',r.fields->'phases'))
+       ELSE jsonb_strip_nulls(jsonb_build_object('fixedText',r.fields->'fixedText','softwareType',r.fields->'softwareType',
+           'softwareNumber',r.fields->'softwareNumber','hardwareType',r.fields->'hardwareType','hardwareQuantity',r.fields->'hardwareQuantity',
+           'gmsVisible',r.fields->'gmsVisible','stateTextId',r.fields->'stateTextId')) END
        FROM project_editor_rows r
        LEFT JOIN project_device_assignments a ON (a.tenant_id,a.project_id,a.device_id)=(r.tenant_id,r.project_id,r.id)
        WHERE r.tenant_id=$1 AND r.project_id=$2

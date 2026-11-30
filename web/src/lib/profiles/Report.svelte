@@ -70,13 +70,13 @@
         <p class="ga-edition">{rule.method === "manuell" ? "Fachlich prüfen" : rule.method === "hinweis" ? "Plausibilitätsprüfung" : "Automatischer Abgleich"}</p>
         <h3>{rule.title}</h3>
         <p>{rule.detail}</p>
-        <p><a href={source.url} rel="noreferrer">{source.edition} · {rule.section}</a></p>
+        <p>{#if source.url}<a href={source.url} rel="noreferrer">{source.edition} · {rule.section}</a>{:else}{source.edition} · {rule.section}{/if}</p>
       </li>
     {/each}
   </ul>
   <ul class="ga-source-list">
-    {#each report.profile.sources as source (source.url)}
-      <li><a href={source.url} rel="noreferrer">{source.title}</a><small>{source.edition}</small></li>
+    {#each report.profile.sources as source (source.title)}
+      <li>{#if source.url}<a href={source.url} rel="noreferrer">{source.title}</a>{:else}{source.title}{/if}<small>{source.edition}</small></li>
     {/each}
   </ul>
 </section>

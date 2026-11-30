@@ -25,6 +25,7 @@ type RowDraft struct {
 }
 
 type NewDraft struct {
+	SystemID string            `json:"systemId,omitempty"`
 	DraftID  string            `json:"draftId"`
 	Kind     string            `json:"kind"`
 	ParentID string            `json:"parentId"`
@@ -118,6 +119,9 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 	seen := make(map[string]bool, len(batch.Rows)+len(batch.Creates))
 	pendingReferences := make(map[string]string)
 	deletingIDs := []string{}
+	key := access.Digest(token)
+	type numberCheck struct{ device, draft string }
+	numbers := []numberCheck{}
 	for i, draft := range batch.Creates {
 		if !strings.HasPrefix(draft.DraftID, "draft-") || !uuidText(strings.TrimPrefix(draft.DraftID, "draft-")) || seen[draft.DraftID] {
 			return result, access.ErrInput
@@ -133,14 +137,17 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			values = maps.Clone(values)
 			delete(values, "softwareReferenceId")
 		}
-		change, err := CreateTx(ctx, tx, token, a.Project, NewRow{
-			Kind: draft.Kind, ParentID: parent, Values: values,
+		change, err := createTxHash(ctx, tx, key, a.Project, NewRow{
+			Kind: draft.Kind, ParentID: parent, Values: values, SystemID: draft.SystemID,
 			OperationID: fmt.Sprintf("%s:create:%d", batch.OperationID, i),
-		})
+		}, false)
 		if err != nil {
 			return result, BatchError{draft.DraftID, err}
 		}
 		draftIDs[draft.DraftID] = change.Row.ID
+		if draft.Kind == "device" && draft.SystemID != "" && values["number"] != "" {
+			numbers = append(numbers, numberCheck{change.Row.ID, draft.DraftID})
+		}
 		result.Changes = append(result.Changes, change)
 	}
 	for i, draft := range batch.Creates {
@@ -171,14 +178,17 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 		fields := orderedFields(draft.Values)
 		revision := draft.ExpectedRevision
 		var change Change
+		if slices.ContainsFunc(fields, numberingField) {
+			numbers = append(numbers, numberCheck{draft.ID, draft.ID})
+		}
 		if _, partEdited := draft.Values["systemPartId"]; partEdited {
 			if _, typeEdited := draft.Values["apparatId"]; typeEdited {
 				// Both catalog selections form one logical change. Clear the old
 				// dependent type before validating the new part and its new type.
-				cleared, err := SaveTx(ctx, tx, token, a.Project, Edit{
+				cleared, err := saveTxHash(ctx, tx, key, a.Project, Edit{
 					RowID: draft.ID, Field: "apparatId", Value: "", ExpectedRevision: revision,
 					OperationID: fmt.Sprintf("%s:edit:%d:clear-type", batch.OperationID, i),
-				})
+				}, false)
 				if err != nil {
 					return result, BatchError{draft.ID, err}
 				}
@@ -196,10 +206,10 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 				}
 			}
 			var err error
-			change, err = SaveTx(ctx, tx, token, a.Project, Edit{
+			change, err = saveTxHash(ctx, tx, key, a.Project, Edit{
 				RowID: draft.ID, Field: field, Value: value, ExpectedRevision: revision,
 				OperationID: fmt.Sprintf("%s:edit:%d:%d", batch.OperationID, i, j),
-			})
+			}, false)
 			if err != nil {
 				return result, BatchError{draft.ID, err}
 			}
@@ -216,6 +226,13 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 			return result, BatchError{draft.ID, err}
 		}
 		result.Changes = append(result.Changes, change)
+	}
+	// Check final placements after all rows have moved so a number swap can
+	// use a slot that the following row releases inside the same transaction.
+	for _, check := range numbers {
+		if err := ValidateApparatNumber(ctx, tx, a.Tenant, check.device); err != nil {
+			return result, BatchError{check.draft, err}
+		}
 	}
 	result.CreatedIDs = draftIDs
 	return result, nil

@@ -52,6 +52,9 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 		return out, err
 	}
 	for k, v := range desired.Values {
+		if k == "number" && v == current.Values[k] {
+			continue
+		}
 		if err = validateField(ctx, tx, a, desired, k, v); err != nil {
 			return out, err
 		}
@@ -67,6 +70,14 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	}
 	if err != nil {
 		return out, err
+	}
+	if desired.Kind == "device" &&
+		(desired.Values["number"] != current.Values["number"] ||
+			desired.Values["systemPartId"] != current.Values["systemPartId"] ||
+			desired.Values["apparatId"] != current.Values["apparatId"]) {
+		if err := ValidateApparatNumber(ctx, tx, a.Tenant, desired.ID); err != nil {
+			return out, err
+		}
 	}
 	out = Change{desired, cursor + 1}
 	err = record(ctx, tx, a, out, Edit{RowID: desired.ID, Field: "@restore", Value: strconv.FormatInt(entry, 10), ExpectedRevision: expected, OperationID: operation}, string(before))

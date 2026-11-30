@@ -4,9 +4,9 @@
   import { catalogueFields, hardwareTypes, inputMode, objectTypes, type EditorRow, type Field } from "./model";
   import type { ProjectSession } from "./session.svelte";
 
-  let { row, field, label, session }: { row: EditorRow; field: Field; label: string; session: ProjectSession } = $props();
+  let { row, field, label, session, idPrefix = "cell" }: { idPrefix?: string; row: EditorRow; field: Field; label: string; session: ProjectSession } = $props();
   let value = $derived(session.value(row, field));
-  let fieldId = $derived("cell-" + row.id + "-" + field);
+  let fieldId = $derived(idPrefix + "-" + row.id + "-" + field);
   let editable = $derived(session.canWrite && session.status !== "denied");
   let inactive = $derived(!editable || session.locked || session.deleted(row));
   let changed = $derived(row.revision > 0 && session.has(row, field));
@@ -37,6 +37,7 @@
       event.preventDefault();
       void reset();
     }
+    if (event.target.closest("dialog")) return;
     if (event.key === "Tab" && !event.shiftKey && changed) {
       const table = event.target.closest("table");
       const fields = Array.from(table?.querySelectorAll<HTMLElement>("[data-editor-field]:not(:disabled, [readonly])") ?? [])

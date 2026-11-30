@@ -50,8 +50,8 @@ var library = []Profile{
 	{ID: ETH, Name: "ETH Zürich · GA-Planungsabgleich", Revision: 1,
 		Scope: "Historische Planungsreferenz V2023-01. Für ETH-Aufträge die projektspezifisch vereinbarten aktuellen BTV, Datenpunktkonzepte und Elektro-Vorgaben abgleichen.",
 		Sources: []Source{
-			{"Richtlinie Gebäudeautomation – Leistungsbeschreibung", "ETH Zürich V2023-01", "https://ethz.ch/content/dam/ethz/main/campus/campus-entwickeln/bauprojekte/richtlinien/gebaeudeautomation/2023_01_RL_Gebaeudeautomation_Leistungsbeschreibung.pdf"},
-			{"Baulich-technische Vorgaben", "ETH Zürich · Dokumentensammlung", "https://ethz.ch/staffnet/de/organisation/abteilungen/engineering-und-systeme/btv.html"},
+			{"Richtlinie Gebäudeautomation – Leistungsbeschreibung", "ETH Zürich V2023-01 · historische Ausgabe", ""},
+			{"Baulich-technische Vorgaben", "ETH Zürich · Dokumentensammlung", "https://ethz.ch/de/die-eth-zuerich/organisation/abteilungen/engineering-und-systeme/btv.html"},
 		},
 		Rules: []Rule{
 			{"as-address", "AS-IP-Adresse und Subnetzmaske", 0, "AS-Adressierung, S. 16", "daten", "Prüft, ob im sichtbaren Controllerdatensatz eine IPv4-Adresse und eine zusammenhängende Subnetzmaske stehen."},
