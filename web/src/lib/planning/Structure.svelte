@@ -245,6 +245,17 @@
           {#if selected.details?.description} · {selected.details.description}{/if}
           {#if selected.details?.location} · {selected.details.location}{/if}
         </p>
+        {#if selected.kind === "controller"}
+          <section class="network-detail" aria-label="Netzwerkdaten">
+            <h4>Netzwerkdaten</h4>
+            <dl>
+              <div><dt>IP-Adresse</dt><dd>{selected.address || "Nicht eingetragen"}</dd></div>
+              <div><dt>Subnetzmaske</dt><dd>{selected.details?.subnet || "Nicht eingetragen"}</dd></div>
+              <div><dt>Gateway</dt><dd>{selected.details?.gateway || "Nicht eingetragen"}</dd></div>
+              <div><dt>VLAN</dt><dd>{selected.details?.vlan || "Nicht eingetragen"}</dd></div>
+            </dl>
+          </section>
+        {/if}
         {#if selected.kind === "system"}
           <a class="infra-action secondary" href={workspaceLink(selected.id)}>Feldgeräte und BACnet öffnen</a>
         {/if}
@@ -321,6 +332,10 @@
 {/if}
 
 <style>
+  .network-detail { margin-block: .8rem; }
+  .network-detail h4 { margin: 0 0 .35rem; font-size: .875rem; }
+  .network-detail dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .5rem 1rem; margin: 0; padding: .5rem 0; }
+  .network-detail dd { margin: .15rem 0 0; font-variant-numeric: tabular-nums; }
   .structure-heading, .structure-label {
     display: flex;
     align-items: center;

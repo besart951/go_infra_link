@@ -218,8 +218,13 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 			err = history(ctx, tx, a, out.ID, "project", c.Action, 1, nil, map[string]string{"name": c.Name})
 		}
 	case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
-		if c.Action == "node.create" && c.Kind == "system" && c.SystemType == "" {
-			return out, invalidStructure("systemTypeId")
+		if c.Action == "node.create" {
+			if c.Kind == "system" && c.SystemType == "" {
+				return out, invalidStructure("systemTypeId")
+			}
+			if c.Details == nil {
+				c.Details = &StructureDetails{}
+			}
 		}
 		out, err = nodeChange(ctx, tx, token, a, c)
 	case "catalog.create", "catalog.update", "catalog.delete":

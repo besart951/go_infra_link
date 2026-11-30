@@ -73,6 +73,7 @@ func TestTypedStructureAndFirstLoginDemo(t *testing.T) {
 		t.Fatalf("foreign demo: %v", err)
 	}
 
+	invalid(Change{Action: "node.create", Kind: "building", Name: "Ohne Kennung"}, "code")
 	building := mustChange(Change{Action: "node.create", Kind: "building", Name: "Werkhof", Details: &StructureDetails{Code: "werk", BuildingGroup: 2}})
 	cabinet := mustChange(Change{Action: "node.create", Kind: "cabinet", Name: "Werkhof Süd", Parent: building.ID, Details: &StructureDetails{}})
 	nextCabinet := mustChange(Change{Action: "node.create", Kind: "cabinet", Name: "Werkhof West", Parent: building.ID, Details: &StructureDetails{}})
