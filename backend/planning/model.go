@@ -60,6 +60,7 @@ type Template struct {
 	Source        string `json:"sourceId"`
 	SourceVersion int    `json:"sourceVersion"`
 }
+
 // ProjectInfo carries what the project settings need.
 type ProjectInfo struct {
 	Name      string `json:"name"`

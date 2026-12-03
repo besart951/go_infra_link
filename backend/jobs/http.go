@@ -33,6 +33,23 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 		}
 		auth.JSON(w, 202, map[string]string{"id": id})
 	}))
+	mux.HandleFunc("POST /api/projects/{id}/imports/preview", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 3<<20))
+		dec.DisallowUnknownFields()
+		var req struct {
+			File []byte `json:"workbook"`
+		}
+		if err := dec.Decode(&req); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+			auth.Failure(w, access.ErrInput)
+			return
+		}
+		out, err := s.PreviewImport(r.Context(), identity.Session(r), r.PathValue("id"), req.File)
+		if err != nil {
+			auth.Failure(w, err)
+			return
+		}
+		auth.JSON(w, 200, out)
+	}))
 	mux.HandleFunc("GET /api/projects/{id}/jobs/{job}/download", func(w http.ResponseWriter, r *http.Request) {
 		kind, data, err := s.Download(r.Context(), identity.Session(r), r.PathValue("id"), r.PathValue("job"))
 		if err != nil {
