@@ -80,7 +80,7 @@ func (s Store) CompanyCatalogChange(ctx context.Context, token, tenant string, c
 		if err = lockStructure(ctx, tx, a.Tenant); err != nil {
 			return err
 		}
-		out, err = companyIdempotent(ctx, tx, a, c, func() (Result, error) {
+		out, err = companyIdempotent(ctx, tx, a, c.Operation, c, func() (Result, error) {
 			var result Result
 			var err error
 			switch c.Action {
@@ -101,17 +101,17 @@ func (s Store) CompanyCatalogChange(ctx context.Context, token, tenant string, c
 	return out, notFound(err)
 }
 
-func companyIdempotent(ctx context.Context, tx pgx.Tx, a access.Actor, c Change, perform func() (Result, error)) (Result, error) {
+func companyIdempotent(ctx context.Context, tx pgx.Tx, a access.Actor, operation string, command any, perform func() (Result, error)) (Result, error) {
 	var out Result
-	if len(c.Operation) < 16 || len(c.Operation) > 64 {
+	if len(operation) < 16 || len(operation) > 64 {
 		return out, access.ErrInput
 	}
-	raw, err := json.Marshal(c)
+	raw, err := json.Marshal(command)
 	if err != nil {
 		return out, err
 	}
 	var same bool
-	err = tx.QueryRow(ctx, "SELECT command=$4::jsonb,result FROM catalog_commands WHERE tenant_id=$1 AND actor_id=$2 AND operation_id=$3", a.Tenant, a.Person, c.Operation, raw).Scan(&same, &out)
+	err = tx.QueryRow(ctx, "SELECT command=$4::jsonb,result FROM catalog_commands WHERE tenant_id=$1 AND actor_id=$2 AND operation_id=$3", a.Tenant, a.Person, operation, raw).Scan(&same, &out)
 	if err == nil {
 		if !same {
 			return Result{}, ErrConflict
@@ -124,7 +124,7 @@ func companyIdempotent(ctx context.Context, tx pgx.Tx, a access.Actor, c Change,
 	if out, err = perform(); err != nil {
 		return out, err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO catalog_commands VALUES($1,$2,$3,$4,$5)", a.Tenant, a.Person, c.Operation, raw, out)
+	_, err = tx.Exec(ctx, "INSERT INTO catalog_commands VALUES($1,$2,$3,$4,$5)", a.Tenant, a.Person, operation, raw, out)
 	return out, err
 }
 

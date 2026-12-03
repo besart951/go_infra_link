@@ -66,6 +66,9 @@ func (s Store) Template(ctx context.Context, token, project string, c TemplateCo
 			return err
 		}
 		result, err = idempotent(ctx, tx, a, c.Operation, c, func() (Result, error) {
+			if c.Action == "import" {
+				return importTemplate(ctx, tx, a, c)
+			}
 			if !textOK(c.Name) {
 				return Result{}, access.ErrInput
 			}

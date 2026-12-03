@@ -63,7 +63,13 @@ export type Assignment = {
   alarmId: string;
   revision: number;
 };
-export type Template = { id: string; name: string; version: number };
+export type Template = {
+  id: string;
+  name: string;
+  version: number;
+  sourceId?: string;
+  sourceVersion?: number;
+};
 export type Planning = {
   deviceLinks?: {
     deviceId: string;

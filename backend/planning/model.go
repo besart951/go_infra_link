@@ -54,9 +54,11 @@ type Assignment struct {
 	Revision int64  `json:"revision"`
 }
 type Template struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Version int    `json:"version"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Version       int    `json:"version"`
+	Source        string `json:"sourceId"`
+	SourceVersion int    `json:"sourceVersion"`
 }
 type State struct {
 	DeviceLinks []DeviceLink `json:"deviceLinks"`
@@ -134,7 +136,7 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 		if err != nil {
 			return err
 		}
-		out.Templates, err = collect[Template](ctx, tx, "SELECT id::text,name,version FROM project_templates WHERE tenant_id=$1 AND project_id=$2 ORDER BY name,id", a.Tenant, project)
+		out.Templates, err = collect[Template](ctx, tx, "SELECT id::text,name,version,coalesce(source_template_id::text,''),coalesce(source_version,0) FROM project_templates WHERE tenant_id=$1 AND project_id=$2 ORDER BY name,id", a.Tenant, project)
 		return err
 	})
 	return out, err
