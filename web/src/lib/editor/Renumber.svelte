@@ -37,13 +37,17 @@
   });
   let group = $derived(groups.find((item) => item.key === groupKey));
 
-  function show() {
+  // Part, apparat and number are detail fields; load them before grouping.
+  async function show() {
+    open = true;
+    loading = true;
+    await session.loadDeviceDetails();
+    loading = false;
     groupKey = groups[0]?.key ?? "";
     chosen = groups[0]?.rows.map((row) => row.id) ?? [];
     start = 1;
     plan = [];
-    message = "";
-    open = true;
+    message = groups.length ? "" : "Auf dieser Seite gibt es keine Geräte mit SPS-System, Anlagenteil und Apparat.";
   }
   // Any change of the inputs drops the plan and an answer still on its way.
   function invalidate() {
@@ -97,7 +101,7 @@
 </script>
 
 <div class="create-row">
-  <button class="secondary" type="button" onclick={show} disabled={session.locked || !groups.length}>Nummern neu vergeben</button>
+  <button class="secondary" type="button" onclick={show} disabled={session.locked || !devices.length}>Nummern neu vergeben</button>
 </div>
 {#if open}
   <Sheet title="Nummern neu vergeben" close={() => (open = false)}>

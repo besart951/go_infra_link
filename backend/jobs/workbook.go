@@ -359,6 +359,7 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 	}
 	return nil
 }
+
 // cellField names the row field behind an editable workbook column.
 func cellField(col int) string {
 	if col < 9 {
