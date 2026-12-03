@@ -12,7 +12,7 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   const signed = await signIn(page, "schema-" + info.project.name + "@example.test", password);
   const path = "/api/projects/" + signed.projectId;
   await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
+  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function item(kind: string, name: string) {
     await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();

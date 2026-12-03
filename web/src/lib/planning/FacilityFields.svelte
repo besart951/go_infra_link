@@ -58,7 +58,7 @@
     subnet: "Geben Sie eine IPv4-Netzmaske ein.",
     gateway: "Geben Sie eine gültige IPv4-Adresse ein.",
     vlan: "Geben Sie eine VLAN-ID von 1 bis 4094 ein.",
-    systemTypeId: "Wählen Sie einen verfügbaren Systemtyp.",
+    systemTypeId: "Wählen Sie einen verfügbaren Anlagentyp.",
     description: "Prüfen Sie die Beschreibung.",
     location: "Prüfen Sie den Standort.",
     documentName: "Prüfen Sie den Dokumentnamen.",
@@ -118,7 +118,7 @@
     {@render text("vlan", "VLAN (optional)", 4, "", false, "[0-9]{1,4}")}
   </fieldset>
 {:else}
-  {@render label("systemTypeId", "Systemtyp")}
+  {@render label("systemTypeId", "Anlagentyp")}
   <select id="structure-systemTypeId" name="systemTypeId" bind:value={systemType} disabled={busy}
     required aria-invalid={invalidField === "systemTypeId" || undefined} aria-describedby={invalidField === "systemTypeId" ? "structure-error-systemTypeId" : undefined}>
     <option value="">Bitte auswählen</option>
@@ -127,7 +127,7 @@
     {/each}
   </select>
   {@render error("systemTypeId")}
-  {#if !types.length}<p class="structure-field-hint">Systemtypen werden im Katalog angelegt.</p>{/if}
+  {#if !types.length}<p class="structure-field-hint">Anlagentypen werden in den Katalogen angelegt.</p>{/if}
   {@render text("number", "Systemnummer", 10, selectedType ? nextNumber : "", false, "[0-9]{1,10}")}
   {#if selectedType}<p class="structure-field-hint">Bereich {selectedType.numberMin}–{selectedType.numberMax}. Leer lassen, um eine freie Nummer zu übernehmen.</p>{/if}
   {@render text("documentName", "Dokumentname (optional)", 250)}

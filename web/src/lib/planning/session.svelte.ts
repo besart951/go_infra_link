@@ -6,16 +6,16 @@ import type { CatalogMetadata } from "./catalog";
 export const nodeLabels = {
   building: "Gebäude",
   cabinet: "Schaltschrank",
-  controller: "Steuerung",
+  controller: "SPS-Controller",
   system: "SPS-System",
 };
 export const entryLabels = {
   system_part: "Anlagenteil",
-  system_type: "Systemtyp",
+  system_type: "Anlagentyp",
   state_text: "Zustandstext",
   unit: "Einheit",
   alarm_type: "Alarmtyp",
-  device_type: "Feldgerätetyp",
+  device_type: "Apparat",
   alarm_field: "Alarmfeld",
   alarm_definition: "Alarmdefinition",
   notification_class: "Meldeklasse",

@@ -6,7 +6,7 @@
     "node.create":"Erstellt","node.update":"Geändert","node.restore":"Wiederhergestellt","node.delete":"Gelöscht","node.link":"Verknüpft","node.unlink":"Verknüpfung gelöst",
     "catalog.create":"Erstellt","catalog.update":"Geändert","catalog.delete":"Gelöscht","device.assign":"Zugeordnet","@create":"Erstellt","@restore":"Wiederhergestellt",
     designation:"Kennzeichen",fixedText:"Fixtext",softwareType:"Objekttyp",softwareNumber:"Objektnummer",name:"Name",kind:"Art",address:"IP-Adresse",
-    parentId:"Übergeordneter Eintrag",notificationId:"Meldeklasse",typeId:"Feldgerätetyp",systemId:"Anlage",alarmId:"Alarmdefinition",deviceId:"Feldgerät"};
+    parentId:"Übergeordneter Eintrag",notificationId:"Meldeklasse",typeId:"Apparat",systemId:"Anlage",alarmId:"Alarmdefinition",deviceId:"Feldgerät"};
   let references=$derived(new Map([...session.data.nodes,...session.data.catalog].map((item)=>[item.id,item.name])));
   function entries(value:unknown):[string,string][] {
     if (value===null||value===undefined) return [];

@@ -191,7 +191,7 @@ func (r *Report) evaluate(data data) {
 			address, err := netip.ParseAddr(facility.address)
 			if err != nil || !address.Is4() || !maskOK(facility.subnet) {
 				r.Findings = append(r.Findings, Finding{Rule: "as-address", Target: facility.name,
-					Detail: "IPv4-Adresse und zusammenhängende Subnetzmaske in der Steuerung ergänzen.", NodeID: facility.id})
+					Detail: "IPv4-Adresse und zusammenhängende Subnetzmaske im SPS-Controller ergänzen.", NodeID: facility.id})
 			}
 		}
 		if r.Profile.ID == KBOB && strings.TrimSpace(facility.location) == "" {
