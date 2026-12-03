@@ -71,14 +71,43 @@ type bookRow struct {
 	system, typ, alarm string
 }
 
-func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor) ([]bookRow, error) {
-	rows, err := tx.Query(ctx, `SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,r.fields,
+// scope selects the export area; an empty list selects the whole project.
+const scope = `WITH RECURSIVE area(id) AS (
+    SELECT id FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=ANY($3::text[])
+    UNION SELECT f.id FROM project_facilities f JOIN area ON f.parent_id=area.id WHERE f.tenant_id=$1 AND f.project_id=$2)`
+
+// checkNodes accepts buildings and cabinets the project can see.
+func checkNodes(ctx context.Context, tx pgx.Tx, a access.Actor, nodes []string) error {
+	if len(nodes) > 500 {
+		return access.ErrInput
+	}
+	if len(nodes) == 0 {
+		return nil
+	}
+	var visible int
+	if err := tx.QueryRow(ctx, "SELECT count(DISTINCT id) FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND id::text=ANY($3::text[]) AND kind IN ('building','cabinet')", a.Tenant, a.Project, nodes).Scan(&visible); err != nil {
+		return err
+	}
+	if visible != len(nodes) {
+		return access.ErrInput
+	}
+	return nil
+}
+
+func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor, nodes ...string) ([]bookRow, error) {
+	if nodes == nil {
+		nodes = []string{}
+	}
+	rows, err := tx.Query(ctx, scope+`SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,r.fields,
   coalesce(d.system_id::text,''),'',coalesce(d.alarm_id::text,'')
   FROM (SELECT r.tenant_id,r.project_id,r.id,r.kind,r.parent_id,r.revision,
       CASE WHEN r.kind='device' AND device_designation(r.tenant_id,r.id) IS NOT NULL
         THEN r.fields||jsonb_build_object('designation',device_designation(r.tenant_id,r.id)) ELSE r.fields END AS fields
     FROM project_editor_rows r) r LEFT JOIN project_device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
-  WHERE r.tenant_id=$1 AND r.project_id=$2 ORDER BY r.kind DESC,r.id LIMIT 5001`, a.Tenant, a.Project)
+  WHERE r.tenant_id=$1 AND r.project_id=$2 AND (cardinality($3::text[])=0 OR EXISTS(
+      SELECT 1 FROM project_device_assignments s WHERE s.tenant_id=r.tenant_id AND s.project_id=r.project_id
+        AND s.device_id=coalesce(r.parent_id,r.id) AND s.system_id IN (SELECT id FROM area)))
+  ORDER BY r.kind DESC,r.id LIMIT 5001`, a.Tenant, a.Project, nodes)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +125,7 @@ func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor) ([]bookRow, err
 	}
 	return out, rows.Err()
 }
-func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
+func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor, nodes []string) ([]byte, error) {
 	book := excelize.NewFile()
 	defer book.Close()
 	if err := book.SetSheetName("Sheet1", "Projekt"); err != nil {
@@ -111,7 +140,7 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 	if err := put(book, "Geräte", 1, workbookColumns(true)); err != nil {
 		return nil, err
 	}
-	records, err := projectRows(ctx, tx, a)
+	records, err := projectRows(ctx, tx, a, nodes...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +170,11 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 	if err = put(book, "Anlagen", 1, []string{"ID", "Art", "Name", "Adresse"}); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, "SELECT id::text,kind,name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 ORDER BY kind,name,id LIMIT 5001", a.Tenant, a.Project)
+	if nodes == nil {
+		nodes = []string{}
+	}
+	rows, err := tx.Query(ctx, scope+` SELECT id::text,kind,name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2
+  AND (cardinality($3::text[])=0 OR id IN (SELECT id FROM area)) ORDER BY kind,name,id LIMIT 5001`, a.Tenant, a.Project, nodes)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +206,28 @@ func exportBook(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) 
 	}
 	return buf.Bytes(), nil
 }
-func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op string, data []byte) error {
+
+// CellChange is one cell an import would change.
+type CellChange struct {
+	Row         int    `json:"row"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Designation string `json:"designation"`
+	Field       string `json:"field"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
+}
+
+// Preview reports what an import would change without keeping it.
+type Preview struct {
+	Changes []CellChange `json:"changes"`
+	Total   int          `json:"total"`
+	Error   *Detail      `json:"error,omitempty"`
+}
+
+const previewLimit = 500
+
+func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op string, data []byte, preview ...*Preview) error {
 	opts := excelize.Options{UnzipSizeLimit: 16 << 20, UnzipXMLSizeLimit: 16 << 20, RawCellValue: true}
 	book, err := excelize.OpenReader(bytes.NewReader(data), opts)
 	if err != nil {
@@ -265,6 +319,17 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 			value := values[col]
 			if r.Values[field] == value {
 				continue
+			}
+			if len(preview) > 0 {
+				p := preview[0]
+				p.Total++
+				if len(p.Changes) < previewLimit {
+					label := r.Values["designation"]
+					if r.Kind == "bacnet" {
+						label = r.Values["fixedText"]
+					}
+					p.Changes = append(p.Changes, CellChange{line, r.ID, r.Kind, label, headers[col], r.Values[field], value})
+				}
 			}
 			change, err := editor.ImportTxHash(ctx, tx, key, a.Project, editor.Edit{RowID: r.ID, Field: field, Value: value, ExpectedRevision: r.Revision, OperationID: fmt.Sprintf("%s:%d:%d", op, line, col)})
 			if err != nil {

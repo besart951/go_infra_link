@@ -136,6 +136,52 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The preview lists exactly the two changed cells and writes nothing.
+	before, err := ed.Snapshot(ctx, owner, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.PreviewImport(ctx, owner, p, buf.Bytes())
+	if err != nil || preview.Error != nil || preview.Total != 2 || len(preview.Changes) != 2 {
+		t.Fatalf("preview %+v %v", preview, err)
+	}
+	if preview.Changes[0].Field != "Name" || preview.Changes[0].After != "Druck" || preview.Changes[0].Row != 2 {
+		t.Fatalf("preview change %+v", preview.Changes[0])
+	}
+	unchanged, err := ed.Snapshot(ctx, owner, p)
+	if err != nil || unchanged.Cursor != before.Cursor {
+		t.Fatal("preview wrote changes", err)
+	}
+	// An export limited to another building contains no devices.
+	if _, err = s.Admit(ctx, owner, p, Request{Kind: "export", Operation: rand.Text(), Nodes: []string{system}}); err == nil {
+		t.Fatal("system accepted as export area")
+	}
+	other := mutate(p, planning.Change{Action: "node.create", Kind: "building", Name: "Lager", Details: &planning.StructureDetails{Code: "LAGR", BuildingGroup: 1}}).ID
+	scoped := admit(Request{Kind: "export", Operation: rand.Text(), Nodes: []string{other}})
+	if j := process(scoped); j.Status != "completed" {
+		t.Fatal(j)
+	}
+	_, partial, err := s.Download(ctx, owner, p, scoped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partBook, err := excelize.OpenReader(bytes.NewReader(partial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := partBook.GetRows("Geräte"); len(rows) != 1 {
+		t.Fatal("scoped export rows", len(rows))
+	}
+	cabinetOnly := admit(Request{Kind: "export", Operation: rand.Text(), Nodes: []string{cabinet}})
+	if j := process(cabinetOnly); j.Status != "completed" {
+		t.Fatal(j)
+	}
+	_, partial, _ = s.Download(ctx, owner, p, cabinetOnly)
+	partBook, _ = excelize.OpenReader(bytes.NewReader(partial))
+	if rows, _ := partBook.GetRows("Geräte"); len(rows) < 2 {
+		t.Fatal("cabinet export lost its devices", len(rows))
+	}
+
 	imported := admit(Request{Kind: "import", Operation: rand.Text(), File: buf.Bytes()})
 	if j := process(imported); j.Status != "completed" {
 		t.Fatal(j)

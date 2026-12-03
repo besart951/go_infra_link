@@ -22,6 +22,21 @@ export type JobInput = {
   targetProjectId?: string;
   nodeId?: string;
   parentId?: string;
+  nodeIds?: string[];
+};
+export type CellChange = {
+  row: number;
+  id: string;
+  kind: string;
+  designation: string;
+  field: string;
+  before: string;
+  after: string;
+};
+export type ImportPreview = {
+  changes: CellChange[];
+  total: number;
+  error?: { row?: number; field?: string; code?: string };
 };
 
 export class JobError extends Error {
@@ -37,7 +52,7 @@ async function request<T>(
   project: string,
   resource: string,
   signal: AbortSignal,
-  input?: JobInput,
+  input?: object,
 ): Promise<T> {
   const res = await fetch("/api/projects/" + encodeURIComponent(project) + "/" + resource, {
     method: input ? "POST" : "GET",
@@ -59,6 +74,8 @@ export const structure = (project: string, signal: AbortSignal) =>
   request<{ nodes: Facility[] }>(project, "planning", signal);
 export const createJob = (project: string, input: JobInput, signal: AbortSignal) =>
   request<{ id: string }>(project, "jobs", signal, input);
+export const previewImport = (project: string, workbook: string, signal: AbortSignal) =>
+  request<ImportPreview>(project, "imports/preview", signal, { workbook });
 export const downloadUrl = (project: string, id: string) =>
   "/api/projects/" + encodeURIComponent(project) + "/jobs/" + encodeURIComponent(id) + "/download";
 

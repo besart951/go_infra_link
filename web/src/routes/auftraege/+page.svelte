@@ -8,41 +8,59 @@
   import {roleNames} from "$lib/workspace/api";
   import {readWorkspace, WorkspaceError, type Workspace} from "$lib/workspace/api";
   import type {Facility} from "$lib/planning/session.svelte";
-  import {jobs, structure, createJob, readWorkbook, downloadUrl, JobError, kindNames, type JobKind, type JobState, type JobInput} from "$lib/jobs/api";
+  import {jobs, structure, createJob, previewImport, readWorkbook, downloadUrl, JobError, kindNames, type JobKind, type JobState, type JobInput, type ImportPreview} from "$lib/jobs/api";
 
+  type Form="export"|"import"|"handoff"|"copy";
   let projectId=$state("");
   let workspace=$state.raw<Workspace|null>(null);
   let project=$derived(workspace?.projects.find((entry)=>entry.id===projectId));
   let jobState=$state.raw<JobState>({jobs:[],notifications:[]});
   let phase=$state<"loading"|"ready"|"denied"|"error"|"missing">("loading");
-  let kind=$state<JobKind>("export");
+  let scope=$state<"project"|"selection">("project");
+  let selected=$state<string[]>([]);
+  let nodes=$state.raw<Facility[]>([]);
+  let nodesLoaded=$state(false);
   let file=$state<File|null>(null);
+  let workbook="";
+  let preview=$state.raw<ImportPreview|null>(null);
   let source=$state("");let target=$state("");let parent=$state("");
-  let cabinets=$state.raw<Facility[]>([]);let buildings=$state.raw<Facility[]>([]);
+  let buildings=$state.raw<Facility[]>([]);
   let fileInvalid=$state(false);
-  let busy=$state(false);let syncing=$state(false);let notice=$state("");let issue=$state("");
+  let busy=$state<Form|"preview"|"">("");
+  let syncing=$state(false);let notice=$state("");
+  let issues=$state<Partial<Record<Form,string>>>({});
   let targets=$derived(workspace?.projects.filter((entry)=>entry.canWrite&&entry.id!==projectId)??[]);
+  let cabinets=$derived(nodes.filter((node)=>node.kind==="cabinet"));
+  // Buildings followed by their cabinets, so the export choice reads like the structure.
+  let areas=$derived.by(()=>{
+    const list:{node:Facility;nested:boolean}[]=[];
+    const byName=(a:Facility,b:Facility)=>a.name.localeCompare(b.name,"de");
+    for(const building of nodes.filter((node)=>node.kind==="building").sort(byName)){
+      list.push({node:building,nested:false});
+      for(const cabinet of cabinets.filter((node)=>node.parentId===building.id).toSorted(byName))list.push({node:cabinet,nested:true});
+    }
+    return list;
+  });
   let structureError=$state("");
   let targetBusy=$state(false);
-  let operation:string|undefined;
+  const operations:Partial<Record<Form,string>>={};
   let timer:ReturnType<typeof setTimeout>|undefined;
   let life:AbortController;
   let started=false;
-  let sourceLoaded=$state(false);
   const labels:Record<string,string>={queued:"In Warteschlange",running:"In Bearbeitung",completed:"Abgeschlossen",failed:"Fehlgeschlagen",revoked:"Zugriff entzogen"};
-  const errors:Record<string,string>={invalid_workbook:"Die Datei ist keine gültige InfraLink-Arbeitsmappe.",invalid_cell:"Der Zellwert ist ungültig.",stale_revision:"Der Projektstand hat sich seit dem Export geändert.",invalid_target:"Prüfen Sie das Zielprojekt und die übergeordnete Zuordnung.",job_failed:"Der Auftrag konnte nicht abgeschlossen werden.",access_denied:"Der Zugriff wurde entzogen."};
+  const errors:Record<string,string>={invalid_workbook:"Die Datei ist keine gültige InfraLink-Arbeitsmappe dieses Projekts.",invalid_cell:"Der Zellwert ist ungültig.",stale_revision:"Der Projektstand hat sich seit dem Export geändert.",invalid_target:"Prüfen Sie die Auswahl.",invalid_input:"Prüfen Sie die Auswahl.",job_failed:"Der Auftrag konnte nicht abgeschlossen werden.",access_denied:"Der Zugriff wurde entzogen."};
   const fields:Record<string,string>={designation:"Kennzeichen",name:"Name",fixedText:"Fixtext",softwareType:"Objekttyp",softwareNumber:"Objektnummer",revision:"Revision",parentId:"Übergeordneter Eintrag",rowId:"Zeilen-ID",kind:"Art",address:"Adresse"};
   const formatDate=(text:string)=>new Intl.DateTimeFormat("de-CH",{dateStyle:"short",timeStyle:"short"}).format(new Date(text));
-  function mayWrite(type:JobKind){return type==="copy"||type==="import";}
-  function resetDraft(){operation=undefined;issue="";notice="";fileInvalid=false;}
-  async function readSource(){
+  const located=(detail:{row?:number;field?:string})=>(detail.row?" Zeile "+detail.row+".":"")+(detail.field?" Feld "+(fields[detail.field]??detail.field)+".":"");
+  function reset(form:Form){operations[form]=undefined;issues={...issues,[form]:""};}
+  async function readNodes(){
     try{
-      cabinets=(await structure(projectId,life.signal)).nodes.filter((node)=>node.kind==="cabinet");
-      sourceLoaded=true;structureError="";
-    } catch {structureError="Die Schaltschränke konnten nicht geladen werden.";}
+      nodes=(await structure(projectId,life.signal)).nodes.filter((node)=>node.kind==="building"||node.kind==="cabinet");
+      nodesLoaded=true;structureError="";
+    } catch {if(!life.signal.aborted)structureError="Gebäude und Schaltschränke konnten nicht geladen werden.";}
   }
   async function loadTarget(id:string) {
-    target=id;parent="";buildings=[];resetDraft();
+    target=id;parent="";buildings=[];reset("copy");
     if(!id)return;
     targetBusy=true;structureError="";
     try{
@@ -69,11 +87,12 @@
       });
       if(changed.length) notice=changed.map(job=>kindNames[job.kind]+" · "+(labels[job.status]??"Aktualisiert")).join(". ");
       workspace=access;jobState=data;phase="ready";
-      if(!project?.canWrite&&mayWrite(kind)){kind="export";file=null;source="";target="";parent="";resetDraft();}
+      if(!project?.canWrite){file=null;preview=null;source="";target="";parent="";}
+      if(!nodesLoaded&&!structureError)void readNodes();
     }catch(error){
       if(life.signal.aborted)return;
       if((error instanceof JobError || error instanceof WorkspaceError)&&[401,403,404].includes(error.status)){
-        phase="denied";workspace=null;jobState={jobs:[],notifications:[]};file=null;cabinets=[];buildings=[];
+        phase="denied";workspace=null;jobState={jobs:[],notifications:[]};file=null;preview=null;nodes=[];buildings=[];
       }else phase="error";
     }finally{syncing=false;schedule();}
   }
@@ -82,30 +101,55 @@
     clearTimeout(timer);
     if(!document.hidden)void refresh();
   }
-  function pickKind(type:JobKind){
-    kind=type;resetDraft();
-    if(type==="copy"&&!sourceLoaded)void readSource();
+  function failure(error:unknown){
+    if(error instanceof JobError && [401,403].includes(error.status))void refresh();
+    return error instanceof JobError && error.code in errors?errors[error.code]:"Die Anfrage wurde nicht bestätigt. Sie können es erneut versuchen.";
   }
-  async function enqueue(event:SubmitEvent){
-    event.preventDefault();
-    if(busy||!project||mayWrite(kind)&&!project.canWrite)return;
-    issue="";notice="";
-    if(kind==="import"&&(!file||!file.size||file.size>2*1024*1024||!file.name.toLowerCase().endsWith(".xlsx"))){
-      fileInvalid=true;issue="Wählen Sie eine .xlsx-Datei mit höchstens 2 MiB.";document.getElementById("job-file")?.focus();return;
-    }
-    if(kind==="copy"&&(!source||!target||!parent)){issue="Wählen Sie Schaltschrank, Zielprojekt und Gebäude.";return;}
-    busy=true;operation??=crypto.randomUUID();
+  // start retries with the same operation id until the server answers, so a lost reply never runs a job twice.
+  async function start(form:Form,input:Omit<JobInput,"operationId">){
+    if(busy||!project)return false;
+    busy=form;notice="";issues={...issues,[form]:""};
+    operations[form]??=crypto.randomUUID();
     try{
-      const input:JobInput={kind,operationId:operation};
-      if(kind==="import"&&file)input.workbook=await readWorkbook(file);
-      if(kind==="copy")Object.assign(input,{nodeId:source,targetProjectId:target,parentId:parent});
-      await createJob(projectId,input,life.signal);operation=undefined;
-      notice="Auftrag eingereiht.";await refresh();
+      await createJob(projectId,{...input,operationId:operations[form]},life.signal);operations[form]=undefined;
+      notice=kindNames[input.kind]+" eingereiht.";await refresh();
+      return true;
     }catch(error){
-      if(error instanceof JobError && error.status<500)operation=undefined;
-      issue=error instanceof JobError && error.code in errors?errors[error.code]:"Der Auftrag wurde nicht bestätigt. Sie können es erneut versuchen.";
-      if(error instanceof JobError && [401,403].includes(error.status))void refresh();
-    }finally{busy=false;}
+      if(error instanceof JobError && error.status<500)operations[form]=undefined;
+      issues={...issues,[form]:failure(error)};
+      return false;
+    }finally{busy="";}
+  }
+  function exportBook(event:SubmitEvent){
+    event.preventDefault();
+    if(scope==="selection"&&!selected.length){issues={...issues,export:"Wählen Sie mindestens ein Gebäude oder einen Schaltschrank."};return;}
+    void start("export",{kind:"export",nodeIds:scope==="selection"?selected:undefined});
+  }
+  async function check(event:SubmitEvent){
+    event.preventDefault();
+    if(busy||!project?.canWrite)return;
+    preview=null;reset("import");
+    if(!file||!file.size||file.size>2*1024*1024||!file.name.toLowerCase().endsWith(".xlsx")){
+      fileInvalid=true;issues={...issues,import:"Wählen Sie eine .xlsx-Datei mit höchstens 2 MiB."};document.getElementById("import-file")?.focus();return;
+    }
+    busy="preview";
+    try{
+      workbook=await readWorkbook(file);
+      preview=await previewImport(projectId,workbook,life.signal);
+      await tick();
+      document.getElementById("import-preview-heading")?.focus();
+    }catch(error){issues={...issues,import:failure(error)};}
+    finally{busy="";}
+  }
+  async function apply(){
+    if(!preview||preview.error||!preview.total)return;
+    if(await start("import",{kind:"import",workbook})){preview=null;}
+  }
+  function discard(){preview=null;reset("import");document.getElementById("import-file")?.focus();}
+  function copy(event:SubmitEvent){
+    event.preventDefault();
+    if(!source||!target||!parent){issues={...issues,copy:"Wählen Sie Schaltschrank, Zielprojekt und Gebäude."};return;}
+    void start("copy",{kind:"copy",nodeId:source,targetProjectId:target,parentId:parent});
   }
   onMount(()=>{
     life=new AbortController();started=true;projectId=new URLSearchParams(location.search).get("project")??"";
@@ -137,66 +181,130 @@
     {:else if phase==="error"}<p role="alert">Die Aufträge konnten nicht geladen werden.</p><button onclick={refresh} type="button">Erneut laden</button>
     {:else if project}
       <div class="transfers">
-        <section class="transfer-panel" aria-labelledby="new-job-heading">
-          <div class="panel-heading">
-            <h2 id="new-job-heading">Auftrag erstellen</h2>
-            <p class="scope">{project.name}{#if !project.canWrite}<span> · Schreibgeschützt</span>{/if}</p>
-          </div>
-          <form method="post" class="transfer-form" aria-label="Auftrag erstellen" onsubmit={enqueue}>
-            <div class="form-row">
-              <div class="field">
-                <label for="job-kind">Auftragsart</label>
-                <select id="job-kind" name="kind" value={kind} disabled={busy} onchange={(event)=>pickKind(event.currentTarget.value as JobKind)}>
-                  {#each Object.entries(kindNames) as [id,label] (id)}
-                    {#if project.canWrite||!mayWrite(id as JobKind)}<option value={id}>{label}</option>{/if}
-                  {/each}
-                </select>
+        <p class="live-notice" role="status">{notice}</p>
+        <div class="transfer-grid">
+          <section class="transfer-panel" aria-labelledby="export-heading">
+            <div class="panel-heading"><h2 id="export-heading">Excel exportieren</h2></div>
+            <form class="transfer-form" aria-labelledby="export-heading" onsubmit={exportBook}>
+              <fieldset class="choice">
+                <legend>Umfang</legend>
+                <label><input type="radio" name="scope" value="project" bind:group={scope} onchange={()=>reset("export")}/>Ganzes Projekt</label>
+                <label><input type="radio" name="scope" value="selection" bind:group={scope} onchange={()=>reset("export")}/>Ausgewählte Gebäude oder Schaltschränke</label>
+              </fieldset>
+              {#if scope==="selection"}
+                <fieldset class="areas" aria-describedby={structureError?"export-areas-error":undefined}>
+                  <legend>Gebäude und Schaltschränke</legend>
+                  {#if !nodesLoaded&&!structureError}<p class="hint" role="status">Wird geladen …</p>
+                  {:else if structureError}<p class="feedback" id="export-areas-error">{structureError}</p><button type="button" class="retry" onclick={readNodes}>Erneut laden</button>
+                  {:else if !areas.length}<p class="hint">Das Projekt enthält noch keine Gebäude.</p>
+                  {:else}
+                    {#each areas as area (area.node.id)}
+                      <label class:nested={area.nested}><input type="checkbox" value={area.node.id} bind:group={selected} onchange={()=>reset("export")}/>{area.node.name}</label>
+                    {/each}
+                  {/if}
+                </fieldset>
+              {/if}
+              <div class="form-actions">
+                <button type="submit" class="start-job" disabled={!!busy}>Export starten</button>
               </div>
-              {#if kind==="import"}
+              {#if issues.export}<p class="feedback" role="alert">{issues.export}</p>{/if}
+            </form>
+          </section>
+          {#if project.canWrite}
+            <section class="transfer-panel" aria-labelledby="import-heading">
+              <div class="panel-heading"><h2 id="import-heading">Excel importieren</h2></div>
+              <form class="transfer-form" aria-labelledby="import-heading" onsubmit={check}>
                 <div class="field">
-                  <label for="job-file">Arbeitsmappe (.xlsx)</label>
-                  <input id="job-file" type="file" name="workbook" accept=".xlsx" aria-invalid={fileInvalid} aria-describedby={fileInvalid?"job-limit job-error":"job-limit"} required disabled={busy}
-                    onchange={(event)=>{file=event.currentTarget.files?.[0]??null;resetDraft();}}/>
-                  <p class="hint" id="job-limit">Höchstens 2 MiB und 5000 Zeilen.</p>
+                  <label for="import-file">Arbeitsmappe (.xlsx)</label>
+                  <input id="import-file" type="file" name="workbook" accept=".xlsx" aria-invalid={fileInvalid} aria-describedby="import-limit" required disabled={!!busy}
+                    onchange={(event)=>{file=event.currentTarget.files?.[0]??null;preview=null;fileInvalid=false;reset("import");}}/>
+                  <p class="hint" id="import-limit">Exportierte Arbeitsmappe dieses Projekts, höchstens 2 MiB und 5000 Zeilen. Die Vorschau ändert nichts.</p>
                 </div>
-              {:else if kind==="copy"}
-                <div class="field">
-                  <label for="job-node">Schaltschrank</label>
-                  <select id="job-node" name="cabinet" required bind:value={source} onchange={resetDraft} disabled={busy} aria-describedby={sourceLoaded&&!cabinets.length?"job-source-hint":undefined}>
-                    <option value="">Bitte auswählen</option>
-                    {#each cabinets as node(node.id)}<option value={node.id}>{node.name}</option>{/each}
-                  </select>
-                  {#if sourceLoaded&&!cabinets.length}<p class="hint" id="job-source-hint">Das Projekt enthält keine Schaltschränke.</p>{/if}
+                <div class="form-actions">
+                  <button type="submit" class={preview?"retry":"start-job"} disabled={!!busy}>{busy==="preview"?"Vorschau wird geprüft …":"Vorschau prüfen"}</button>
                 </div>
-                <div class="field">
-                  <label for="job-target">Zielprojekt</label>
-                  <select id="job-target" name="target" required value={target} onchange={(event)=>loadTarget(event.currentTarget.value)} disabled={busy} aria-describedby={!targets.length?"job-target-hint":undefined}>
-                    <option value="">Bitte auswählen</option>
-                    {#each targets as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
-                  </select>
-                  {#if !targets.length}<p class="hint" id="job-target-hint">Zum Kopieren benötigen Sie ein weiteres Projekt mit Schreibzugriff.</p>{/if}
-                </div>
-                <div class="field">
-                  <label for="job-parent">Gebäude im Zielprojekt</label>
-                  <select id="job-parent" name="parent" required bind:value={parent} onchange={resetDraft} disabled={!target||targetBusy||busy} aria-describedby={target&&!targetBusy&&!buildings.length?"job-parent-hint":undefined}>
-                    <option value="">Bitte auswählen</option>
-                    {#each buildings as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
-                  </select>
-                  {#if target&&!targetBusy&&!buildings.length}<p class="hint" id="job-parent-hint">Im Zielprojekt fehlt ein verfügbares Gebäude.</p>{/if}
+                {#if issues.import}<p class="feedback" role="alert">{issues.import}</p>{/if}
+              </form>
+              {#if preview}
+                <div class="preview">
+                  <h3 id="import-preview-heading" tabindex="-1">
+                    {#if preview.error}Arbeitsmappe nicht übernehmbar{:else if preview.total===1}1 Änderung{:else}{preview.total} Änderungen{/if}
+                  </h3>
+                  {#if preview.error}
+                    <p class="feedback" role="alert">{errors[preview.error.code??""]??"Die Arbeitsmappe ist ungültig."}{located(preview.error)}</p>
+                  {:else if !preview.total}
+                    <p class="hint">Die Arbeitsmappe entspricht dem aktuellen Projektstand.</p>
+                  {:else}
+                    <div class="preview-table">
+                      <table>
+                        <thead><tr><th scope="col">Zeile</th><th scope="col">Kennzeichen</th><th scope="col">Feld</th><th scope="col">Bisher</th><th scope="col">Neu</th></tr></thead>
+                        <tbody>
+                          {#each preview.changes as change (change.row+":"+change.field)}
+                            <tr><td>{change.row}</td><td>{change.designation||"—"}</td><td>{change.field}</td><td class="before">{change.before||"—"}</td><td>{change.after||"—"}</td></tr>
+                          {/each}
+                        </tbody>
+                      </table>
+                    </div>
+                    {#if preview.total>preview.changes.length}<p class="hint">Angezeigt werden die ersten {preview.changes.length} Änderungen.</p>{/if}
+                  {/if}
+                  <div class="form-actions">
+                    {#if !preview.error&&preview.total}<button type="button" class="start-job" disabled={!!busy} onclick={apply}>Import anwenden</button>{/if}
+                    <button type="button" class="retry" disabled={!!busy} onclick={discard}>Verwerfen</button>
+                  </div>
                 </div>
               {/if}
+            </section>
+          {/if}
+          <section class="transfer-panel" aria-labelledby="more-heading">
+            <div class="panel-heading"><h2 id="more-heading">Weitere Aufträge</h2></div>
+            <div class="transfer-form">
+              <div class="form-actions">
+                <button type="button" class="retry" disabled={!!busy} onclick={()=>start("handoff",{kind:"handoff"})}>Übergabebericht erstellen</button>
+                <p class="hint">Steuerungen mit IP-Adressen als Tabelle.</p>
+              </div>
+              {#if issues.handoff}<p class="feedback" role="alert">{issues.handoff}</p>{/if}
             </div>
-            {#if kind==="copy"&&structureError}
-              <p role="alert" class="feedback">{structureError}</p>
-              <button type="button" class="retry" onclick={()=>target?loadTarget(target):readSource()}>Auswahl neu laden</button>
+            {#if project.canWrite}
+              <form method="post" class="transfer-form copy-form" aria-labelledby="copy-heading" onsubmit={copy}>
+                <h3 id="copy-heading">Schaltschrank kopieren</h3>
+                <div class="form-row">
+                  <div class="field">
+                    <label for="job-node">Schaltschrank</label>
+                    <select id="job-node" name="cabinet" required bind:value={source} onchange={()=>reset("copy")} disabled={!!busy} aria-describedby={nodesLoaded&&!cabinets.length?"job-source-hint":undefined}>
+                      <option value="">Bitte auswählen</option>
+                      {#each cabinets as node(node.id)}<option value={node.id}>{node.name}</option>{/each}
+                    </select>
+                    {#if nodesLoaded&&!cabinets.length}<p class="hint" id="job-source-hint">Das Projekt enthält keine Schaltschränke.</p>{/if}
+                  </div>
+                  <div class="field">
+                    <label for="job-target">Zielprojekt</label>
+                    <select id="job-target" name="target" required value={target} onchange={(event)=>loadTarget(event.currentTarget.value)} disabled={!!busy} aria-describedby={!targets.length?"job-target-hint":undefined}>
+                      <option value="">Bitte auswählen</option>
+                      {#each targets as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
+                    </select>
+                    {#if !targets.length}<p class="hint" id="job-target-hint">Zum Kopieren benötigen Sie ein weiteres Projekt mit Schreibzugriff.</p>{/if}
+                  </div>
+                  <div class="field">
+                    <label for="job-parent">Gebäude im Zielprojekt</label>
+                    <select id="job-parent" name="parent" required bind:value={parent} onchange={()=>reset("copy")} disabled={!target||targetBusy||!!busy} aria-describedby={target&&!targetBusy&&!buildings.length?"job-parent-hint":undefined}>
+                      <option value="">Bitte auswählen</option>
+                      {#each buildings as item(item.id)}<option value={item.id}>{item.name}</option>{/each}
+                    </select>
+                    {#if target&&!targetBusy&&!buildings.length}<p class="hint" id="job-parent-hint">Im Zielprojekt fehlt ein verfügbares Gebäude.</p>{/if}
+                  </div>
+                </div>
+                {#if structureError&&scope!=="selection"}
+                  <p role="alert" class="feedback">{structureError}</p>
+                  <button type="button" class="retry" onclick={()=>target?loadTarget(target):readNodes()}>Auswahl neu laden</button>
+                {/if}
+                <div class="form-actions">
+                  <button type="submit" class="start-job" disabled={!!busy||!source||!parent}>Schaltschrank kopieren</button>
+                </div>
+                {#if issues.copy}<p class="feedback" role="alert">{issues.copy}</p>{/if}
+              </form>
             {/if}
-            <div class="form-actions">
-              <button type="submit" class="start-job" disabled={busy||kind==="copy"&&(!source||!parent)}>Auftrag starten</button>
-              <p class="live-notice" role="status">{notice}</p>
-            </div>
-            {#if issue}<p id="job-error" class="feedback" role="alert">{issue}</p>{/if}
-          </form>
-        </section>
+          </section>
+        </div>
         <div class="job-columns">
           <section class="transfer-panel" aria-labelledby="job-history-heading">
             <div class="panel-heading"><h2 id="job-history-heading">Auftragsverlauf</h2></div>
@@ -209,8 +317,7 @@
                       <time datetime={job.createdAt}>{formatDate(job.createdAt)}</time>
                     </div>
                     <span class="job-status" data-status={job.status}>{labels[job.status]??"Unbekannter Stand"}</span>
-                    {#if job.detail?.code}<p class="job-detail">{errors[job.detail.code]??"Auftrag fehlgeschlagen."}
-                      {job.detail.row ? " Zeile " + job.detail.row + "." : ""}{job.detail.field ? " Feld " + (fields[job.detail.field] ?? job.detail.field) + "." : ""}</p>{/if}
+                    {#if job.detail?.code}<p class="job-detail">{errors[job.detail.code]??"Auftrag fehlgeschlagen."}{located(job.detail)}</p>{/if}
                     {#if job.status==="completed"&&(job.kind==="export"||job.kind==="handoff")}
                       <a class="download" download href={downloadUrl(projectId,job.id)}>{job.kind==="export"?"Excel herunterladen":"Übergabebericht herunterladen"}</a>
                     {/if}
@@ -272,14 +379,11 @@
     line-height: 1.45;
     letter-spacing: -0.015em;
   }
-  .scope, .hint, .note-state, .entry-summary time, .transfer-form .live-notice {
+  .hint, .note-state, .entry-summary time, .live-notice {
     margin: 0;
     color: var(--muted);
     font-size: 0.8125rem;
     line-height: 1.45;
-  }
-  .scope {
-    overflow-wrap: anywhere;
   }
   .transfer-form {
     display: grid;
@@ -405,4 +509,23 @@
     .start-job, .retry, .download { min-height: 44px; }
     .job-reference { display: inline-flex; align-items: center; min-height: 40px; }
   }
+  .transfer-grid { display: grid; gap: 16px; align-items: start; }
+  .live-notice:empty { display: none; }
+  .choice, .areas { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .choice legend, .areas legend { margin-bottom: 4px; padding: 0; font-size: .8125rem; font-weight: 500; }
+  .choice label, .areas label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .875rem; overflow-wrap: anywhere; }
+  .areas { max-height: 16rem; overflow: auto; overscroll-behavior: contain; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
+  .areas label.nested { padding-inline-start: 24px; }
+  .copy-form { border-top: 1px solid var(--border); }
+  .transfer-form h3, .preview h3 { margin: 0; font-size: .875rem; font-weight: 600; }
+  .preview { display: grid; gap: 10px; padding: 0 16px 16px; }
+  .preview h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .preview-table { max-height: 22rem; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .preview table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+  .preview th, .preview td { padding: 6px 10px; text-align: start; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .preview th { position: sticky; top: 0; background: var(--surface); font-weight: 500; color: var(--muted); }
+  .preview td:first-child { font-variant-numeric: tabular-nums; }
+  .preview .before { color: var(--muted); text-decoration: line-through; }
+  @container (min-width: 52rem) { .transfer-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @media (pointer: coarse), (max-width: 760px) { .choice label, .areas label { min-height: 44px; } }
 </style>
