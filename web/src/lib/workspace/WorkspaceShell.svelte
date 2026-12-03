@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import BellRing from "@lucide/svelte/icons/bell-ring";
   import Copy from "@lucide/svelte/icons/copy";
   import History from "@lucide/svelte/icons/history";
   import Bell from "@lucide/svelte/icons/bell";
@@ -22,7 +23,7 @@
   import type { PlanningArea } from "./navigation";
   import "./shell.css";
 
-  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles";
+  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles" | "catalogs" | "alarms";
   let {
     area, title, workspace, projectId = "", projectName, section = "structure", onSignOut, pending = false, children,
   }: {
@@ -141,9 +142,8 @@
         <div class="infra-nav-group">
           <p class="infra-caption">Stammdaten</p>
           <ul>
-            {#if projectId}
-              <li><a href={planningHref + "&bereich=catalog"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "catalog" ? "page" : undefined}><BookOpen size={16} aria-hidden="true" /><span class="infra-nav-label">Kataloge &amp; Alarme</span></a></li>
-            {/if}
+            <li><a href="/stammdaten/kataloge" data-sveltekit-reload onclick={closeNavigation} aria-current={area === "catalogs" ? "page" : undefined}><BookOpen size={16} aria-hidden="true" /><span class="infra-nav-label">Kataloge</span></a></li>
+            <li><a href="/stammdaten/alarme" data-sveltekit-reload onclick={closeNavigation} aria-current={area === "alarms" ? "page" : undefined}><BellRing size={16} aria-hidden="true" /><span class="infra-nav-label">Alarme</span></a></li>
             <li><a href={organizationHref + "rollen"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "roles" ? "page" : undefined}><ShieldCheck size={16} aria-hidden="true" /><span class="infra-nav-label">Firmenrollen &amp; Phasen</span></a></li>
             <li><a href={organizationHref + "teams"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "teams" ? "page" : undefined}><Users size={16} aria-hidden="true" /><span class="infra-nav-label">Teams</span></a></li>
           </ul>

@@ -32,7 +32,7 @@ export function projectHref(projectId: string, section: ProjectSection): string 
   }
 }
 
-/** The planning page hosts several project areas and the company catalogue. */
+/** The planning page hosts several project areas. */
 export const planningAreas = {
   structure: "structure",
   devices: "assignments",
@@ -40,10 +40,10 @@ export const planningAreas = {
   history: "history",
 } as const satisfies Record<string, ProjectSection>;
 
-export type PlanningArea = keyof typeof planningAreas | "catalog";
+export type PlanningArea = keyof typeof planningAreas;
 
 export function planningArea(value: string | null): PlanningArea {
-  return value === "catalog" || (value !== null && Object.hasOwn(planningAreas, value))
+  return value !== null && Object.hasOwn(planningAreas, value)
     ? (value as PlanningArea)
     : "structure";
 }

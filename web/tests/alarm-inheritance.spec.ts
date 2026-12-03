@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { sidebarLink } from "./navigation";
+import { createCatalogEntry } from "./navigation";
 
 test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft am BACnet-Objekt", async ({
   page,
@@ -12,13 +12,8 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await page.goto("/");
   const signed = await signIn(page, "schema-" + info.project.name + "@example.test", password);
   const path = "/api/projects/" + signed.projectId;
-  await sidebarLink(page, "Kataloge & Alarme");
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
-  async function item(kind: string, name: string) {
-    await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
-    await form.getByRole("combobox", { name: "Art", exact: true }).selectOption(kind);
-    await form.getByRole("textbox", { name: "Name", exact: true }).fill(name);
-  }
+  const item = (kind: string, name: string) => createCatalogEntry(page, kind, name);
   async function save() {
     await form.getByRole("button", { name: "Speichern", exact: true }).click();
     await expect(form).toHaveCount(0);

@@ -231,6 +231,31 @@ func projectScope(ctx context.Context, tx pgx.Tx, key []byte, project string, ch
 	return actor, err
 }
 
+// TenantScope authorizes a company-level request. The browser names the tenant
+// it shows, so a stale tab cannot act on a company selected in another tab.
+func TenantScope(ctx context.Context, tx pgx.Tx, token, tenant string) (Actor, error) {
+	var actor Actor
+	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions
+  WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, Digest(token)).Scan(&actor.Person, &actor.Tenant)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return actor, ErrSession
+	}
+	if err != nil {
+		return actor, err
+	}
+	if actor.Tenant == "" || actor.Tenant != tenant {
+		return actor, ErrDenied
+	}
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,7301))", actor.Tenant); err != nil {
+		return actor, err
+	}
+	err = tx.QueryRow(ctx, "SELECT person_id::text FROM memberships WHERE tenant_id=$1 AND person_id=$2 FOR SHARE", actor.Tenant, actor.Person).Scan(&actor.Person)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return actor, ErrDenied
+	}
+	return actor, err
+}
+
 func (s Store) Workspace(ctx context.Context, token string) (Workspace, error) {
 	out := Workspace{Tenants: []Tenant{}, Projects: []Project{}}
 	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {

@@ -123,6 +123,7 @@ func run(ctx context.Context) error {
 	}
 	editor.Store{Pool: pool}.Routes(mux, identity)
 	planning.Store{Pool: pool}.Routes(mux, identity)
+	planning.Store{Pool: pool}.CompanyRoutes(mux, identity)
 	profiles.Store{Pool: pool}.Routes(mux, identity)
 	jobs.Store{Pool: pool}.Routes(mux, identity)
 	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
