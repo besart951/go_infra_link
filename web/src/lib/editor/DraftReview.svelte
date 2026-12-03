@@ -13,8 +13,15 @@
   const title = (row: EditorRow) =>
     (row.kind === "device" ? session.designation(row) || session.value(row, "designation") : session.value(row, "fixedText")) ||
     (row.kind === "device" ? "Neues Feldgerät" : "Neues BACnet-Objekt");
-  const shown = (field: Field, value: string) =>
-    session.planning.catalog.find((entry) => entry.id === value)?.name ?? (value || "–");
+  // Alarm values and references are summarised instead of printing raw JSON or ids.
+  const shown = (field: Field, value: string) => {
+    if (field === "alarm") return value ? "Alarmwerte" : "–";
+    if (field === "softwareReferenceId") {
+      const target = session.rows.find((row) => row.id === value);
+      return target ? session.value(target, "fixedText") || "Objekt" : value ? "Objekt" : "–";
+    }
+    return session.planning.catalog.find((entry) => entry.id === value)?.name ?? (value || "–");
+  };
 </script>
 
 <Sheet title={"Entwurf prüfen · " + changes.length + (changes.length === 1 ? " Zeile" : " Zeilen")} {close}>
@@ -24,7 +31,7 @@
       <li>
         <div class="review-head">
           <strong class="technical">{title(change.row)}</strong>
-          <span class="review-kind">{change.created ? "neu" : change.deleted ? "wird gelöscht" : session.conflicts(change.row) ? "Konflikt" : "geändert"}</span>
+          <span class="review-kind">{change.row.unavailable ? "nicht verfügbar" : change.created ? "neu" : change.deleted ? "wird gelöscht" : session.conflicts(change.row) ? "Konflikt" : "geändert"}</span>
         </div>
         {#if change.fields.length}
           <dl>
@@ -34,7 +41,7 @@
           </dl>
         {/if}
         <div class="planning-actions">
-          <button class="secondary" type="button" onclick={() => show(change.row)}>Anzeigen</button>
+          {#if !change.row.unavailable}<button class="secondary" type="button" onclick={() => show(change.row)}>Anzeigen</button>{/if}
           <button class="secondary" type="button" disabled={session.locked} onclick={() => session.reset(change.row)}>{change.created ? "Entwurf entfernen" : "Zurücksetzen"}</button>
         </div>
       </li>

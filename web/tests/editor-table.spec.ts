@@ -36,7 +36,7 @@ test("bearbeitet das Feldgeräteraster per Tastatur, Auswahl, Mehrfachbearbeitun
 
   // Select every device on the page and set one field for all of them.
   await page.getByRole("checkbox", { name: "Alle Feldgeräte dieser Seite auswählen" }).check();
-  await expect(page.getByLabel("Auswahl")).toContainText("2 Feldgeräte ausgewählt");
+  await expect(page.getByText("2 Feldgeräte ausgewählt")).toBeVisible();
   await page.getByRole("button", { name: "Mehrfach bearbeiten" }).click();
   const bulk = page.getByRole("form", { name: "Mehrfach bearbeiten" });
   await bulk.getByLabel("Feld").selectOption({ label: "Name" });
@@ -64,5 +64,5 @@ test("bearbeitet das Feldgeräteraster per Tastatur, Auswahl, Mehrfachbearbeitun
   await page.getByLabel("Gruppieren").selectOption({ label: "Nach SPS-System" });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("columnheader", { name: /^Name/ })).toHaveCount(0);
-  await expect(page.getByRole("columnheader", { name: /Demo-Heizung/ })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: /Demo-Heizung/ })).toBeVisible();
 });

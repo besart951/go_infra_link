@@ -38,7 +38,7 @@
   }
 
   function keydown(event: KeyboardEvent) {
-    // Moving between cells works for readers as well.
+    // Moving between cells works in read-only cells as well.
     if (gridKey(event)) {
       event.preventDefault();
       return;

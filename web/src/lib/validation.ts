@@ -4,6 +4,8 @@ const reasons: Record<string, string> = {
   range: "Der Wert liegt ausserhalb des erlaubten Bereichs.",
   in_use: "Der Bereich schliesst bereits verwendete Nummern aus.",
   reference: "Die Auswahl passt nicht zum übergeordneten Eintrag.",
+  shared:
+    "Das Feldgerät wird in einem anderen Projekt verwendet. Lösen Sie dort zuerst die Verknüpfung.",
 };
 
 /** The message for an invalid value; falls back to a general hint. */

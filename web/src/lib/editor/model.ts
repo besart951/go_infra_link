@@ -52,6 +52,8 @@ export type EditorRow = {
   parentId: string;
   revision: number;
   values: Values;
+  /** Set on review entries whose row the project no longer shows. */
+  unavailable?: boolean;
 };
 
 function labels(values: Partial<Record<Field, string>>) {

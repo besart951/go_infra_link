@@ -604,7 +604,7 @@ export class ProjectSession {
   }
 
   stage(row: EditorRow, field: Field, value: string) {
-    if (!this.canWrite || this.locked) return;
+    if (!this.canWrite || this.locked || this.drafts[row.id]?.delete) return;
     if (field === "fixedText") value = plainText(value);
     const changes: Values = { [field]: value };
     if (field === "systemPartId" && this.value(row, "apparatId")) {
@@ -645,12 +645,16 @@ export class ProjectSession {
     if (!this.canWrite || this.locked) return;
     if (row.revision === 0) this.reset(row);
     else {
-      // A device is deleted together with its BACnet objects when the draft is saved.
+      // A device is deleted together with its BACnet objects when the draft is saved,
+      // so drafts and new objects below it are dropped.
       const draft = this.drafts[row.id];
-      this.drafts = {
-        ...this.drafts,
-        [row.id]: { base: draft?.base ?? row, values: {}, delete: true },
-      };
+      const next = { ...this.drafts };
+      if (row.kind === "device") {
+        for (const child of this.rows) if (child.parentId === row.id) delete next[child.id];
+        this.creates = this.creates.filter((item) => item.parentId !== row.id);
+      }
+      next[row.id] = { base: draft?.base ?? row, values: {}, delete: true };
+      this.drafts = next;
     }
   }
 
@@ -694,8 +698,15 @@ export class ProjectSession {
       fields: { field: Field; before: string; after: string }[];
     }[] = [];
     for (const [id, draft] of Object.entries(this.drafts)) {
-      const row = this.rows.find((item) => item.id === id);
-      if (!row) continue;
+      const row = this.rows.find((item) => item.id === id) ?? {
+        // A draft whose row is no longer visible still blocks saving; the review shows it.
+        id,
+        kind: "device" as const,
+        parentId: "",
+        revision: draft.base.revision,
+        values: draft.base.values ?? {},
+        unavailable: true,
+      };
       out.push({
         row,
         created: false,

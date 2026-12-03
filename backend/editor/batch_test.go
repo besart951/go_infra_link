@@ -94,7 +94,12 @@ func TestEditorBatchAddressSwapRollbackAndReplay(t *testing.T) {
 	if err != nil || len(child.Changes) != 1 {
 		t.Fatalf("child: %+v, %v", child, err)
 	}
-	gone, err := s.SaveBatch(ctx, token, ws.ProjectID, Batch{OperationID: "00000000-0000-4000-8000-000000000010", Rows: []RowDraft{{ID: device.ID, ExpectedRevision: device.Revision, Delete: true}}})
+	// The child's own delete draft may come after the device; BACnet deletes run first.
+	rest := child.Changes[0].Row
+	gone, err := s.SaveBatch(ctx, token, ws.ProjectID, Batch{OperationID: "00000000-0000-4000-8000-000000000010", Rows: []RowDraft{
+		{ID: device.ID, ExpectedRevision: device.Revision, Delete: true},
+		{ID: rest.ID, ExpectedRevision: rest.Revision, Delete: true},
+	}})
 	if err != nil || len(gone.Changes) != 2 || gone.Changes[1].Row.ID != device.ID || gone.Changes[1].Row.Values[deletedField] != "true" {
 		t.Fatalf("device delete: %+v, %v", gone, err)
 	}

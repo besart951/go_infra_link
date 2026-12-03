@@ -264,15 +264,33 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 		}
 		result.Changes = append(result.Changes, change)
 	}
-	for i, draft := range batch.Rows {
-		if !draft.Delete {
-			continue
+	// BACnet objects go first, so a device deleted in the same batch does not remove a
+	// child that still has its own delete draft; children removed with a device are skipped.
+	removed := map[string]bool{}
+	for _, devices := range []bool{false, true} {
+		for i, draft := range batch.Rows {
+			if !draft.Delete || removed[draft.ID] {
+				continue
+			}
+			var kind string
+			if err := tx.QueryRow(ctx, "SELECT kind FROM project_editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3", a.Tenant, a.Project, draft.ID).Scan(&kind); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return result, BatchError{draft.ID, access.ErrDenied}
+				}
+				return result, err
+			}
+			if (kind == "device") != devices {
+				continue
+			}
+			changes, err := deleteRow(ctx, tx, a, draft, deletingIDs, fmt.Sprintf("%s:delete:%d", batch.OperationID, i))
+			if err != nil {
+				return result, BatchError{draft.ID, err}
+			}
+			for _, change := range changes {
+				removed[change.Row.ID] = true
+			}
+			result.Changes = append(result.Changes, changes...)
 		}
-		changes, err := deleteRow(ctx, tx, a, draft, deletingIDs, fmt.Sprintf("%s:delete:%d", batch.OperationID, i))
-		if err != nil {
-			return result, BatchError{draft.ID, err}
-		}
-		result.Changes = append(result.Changes, changes...)
 	}
 	// Check final placements after all rows have moved so a number swap can
 	// use a slot that the following row releases inside the same transaction.
@@ -319,12 +337,13 @@ func deleteRow(ctx context.Context, tx pgx.Tx, a access.Actor, draft RowDraft, d
 	if err != nil {
 		return nil, err
 	}
+	// Any other project that can open the device, directly or through a shared system, keeps it.
 	var linked bool
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM device_project_overrides WHERE tenant_id=$1 AND device_id::text=$2 AND project_id<>$3)", a.Tenant, draft.ID, storage).Scan(&linked); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM project_devices WHERE tenant_id=$1 AND device_id::text=$2 AND project_id<>$3)", a.Tenant, draft.ID, storage).Scan(&linked); err != nil {
 		return nil, err
 	}
 	if storage != a.Project || linked {
-		return nil, Invalid{Field: "delete", Reason: "in_use"}
+		return nil, Invalid{Field: "delete", Reason: "shared"}
 	}
 	var row Row
 	err = tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 FOR UPDATE",
@@ -357,6 +376,10 @@ func deleteRow(ctx context.Context, tx pgx.Tx, a access.Actor, draft RowDraft, d
 	}
 	before, err := json.Marshal(row.Values)
 	if err != nil {
+		return nil, err
+	}
+	// The copy log only points at the device; it goes with it.
+	if _, err = tx.Exec(ctx, "DELETE FROM copied_devices WHERE tenant_id=$1 AND project_id=$2 AND device_id=$3", a.Tenant, storage, row.ID); err != nil {
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, "DELETE FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, row.ID); err != nil {

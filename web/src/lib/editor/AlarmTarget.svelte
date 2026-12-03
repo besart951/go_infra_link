@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Entry } from "$lib/planning/session.svelte";
+  import { gridKey } from "./grid-keys";
   let {
     id,
     types,
@@ -56,6 +57,9 @@
     {disabled}
     aria-invalid={!!error}
     aria-describedby={error ? id + "-error" : undefined}
+    onkeydown={(event) => {
+      if (gridKey(event)) event.preventDefault();
+    }}
     onchange={(event) => choose(event.currentTarget.value || typeId)}
   >
     <option value="">{typeId ? "Ohne Alarmdefinition" : "Kein Alarm"}</option>

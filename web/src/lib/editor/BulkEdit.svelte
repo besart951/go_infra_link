@@ -6,9 +6,15 @@
   let { session, rows, close }: { session: ProjectSession; rows: EditorRow[]; close: () => void } = $props();
 
   // Designation and number identify a single device; they are not set for many at once.
-  const choices = [...columns.device, ...detailColumns.device, ...specifications].filter(
-    (column) => !["designation", "number"].includes(column.field),
+  // Detail fields need the loaded details, or "before" values and the part/apparat rule are unknown.
+  let choices = $derived(
+    [...columns.device, ...(session.detailsReady ? [...detailColumns.device, ...specifications] : [])].filter(
+      (column) => !["designation", "number"].includes(column.field),
+    ),
   );
+  // An apparat must belong to the system part, so it is offered only for rows that share one.
+  let parts = $derived(new Set(rows.map((row) => session.value(row, "systemPartId"))));
+  let sharedPart = $derived(parts.size === 1 ? [...parts][0] : undefined);
   let field = $state<Field>("name");
   let value = $state("");
   let group = $derived(catalogueFields[field]);
@@ -16,9 +22,15 @@
     field === "acdc"
       ? [{ id: "AC", name: "AC" }, { id: "DC", name: "DC" }]
       : group
-        ? session.planning.catalog.filter((entry) => entry.kind === group)
+        ? session.planning.catalog.filter(
+            (entry) => entry.kind === group && (field !== "apparatId" || !entry.parentId || entry.parentId === sharedPart),
+          )
         : undefined,
   );
+
+  $effect(() => {
+    void session.loadDeviceDetails();
+  });
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
@@ -42,6 +54,8 @@
     {:else}
       <input id="bulk-value" bind:value maxlength="250" autocomplete="off" />
     {/if}
+    {#if !session.detailsReady}<p class="hint" role="status">Weitere Felder werden geladen …</p>{/if}
+    {#if field === "apparatId" && sharedPart === undefined}<p class="hint">Die markierten Geräte haben verschiedene Anlagenteile; Apparate passen nur zu ihrem Anlagenteil.</p>{/if}
     <p class="hint">Die Werte werden als Entwurf in die markierten Zeilen übernommen und erst mit «Entwurf speichern» gespeichert.</p>
     <div class="planning-actions">
       <button type="submit" disabled={!rows.length || session.locked}>Auf {rows.length} {rows.length === 1 ? "Gerät" : "Geräte"} anwenden</button>

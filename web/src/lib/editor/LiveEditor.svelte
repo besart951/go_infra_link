@@ -64,7 +64,15 @@
       session.displayed.some((child) => child.parentId === row.id && (session.has(child) || session.focusedRow === child.id))
   )));
   // Saved devices on this page can be marked for bulk editing or deletion.
-  let selectable = $derived(devices.filter((row) => row.revision > 0));
+  let selectable = $derived(devices.filter((row) => row.revision > 0 && !session.deleted(row)));
+  // A page, filter or sort change starts a new selection, so nothing hidden stays marked.
+  let viewKey = $derived(session.page.page + "|" + session.sortKey + "|" + system + "|" + filter.trim());
+  $effect(() => {
+    void viewKey;
+    untrack(() => selected.clear());
+  });
+  // The SPS-System column follows the name, or the designation when the name is hidden.
+  let systemAfter = $derived(hidden.includes("name") ? "designation" : "name");
   let selectedRows = $derived(selectable.filter((row) => selected.has(row.id)));
   const catalogName = (id: string) => session.planning.catalog.find((entry) => entry.id === id)?.name ?? "";
   // Optional grouping by SPS system or system part, groups sorted by name, rows keep their order.
@@ -72,7 +80,8 @@
     if (!grouping) return [{ key: "", label: "", rows: devices }];
     const map = new Map<string, { key: string; label: string; rows: EditorRow[] }>();
     for (const row of devices) {
-      const key = grouping === "system" ? (session.systemOf(row)?.id ?? "") : session.value(row, "systemPartId");
+      // Saved values decide the group, so editing a cell does not move its row away.
+      const key = grouping === "system" ? (session.systemOf(row)?.id ?? "") : (row.values.systemPartId ?? "");
       const label = key
         ? (grouping === "system" ? session.systemOf(row)?.name : catalogName(key)) || "Unbekannt"
         : grouping === "system" ? "Ohne SPS-System" : "Ohne Anlagenteil";
@@ -127,9 +136,17 @@
     target?.scrollIntoView({ block: "center" });
     (target?.querySelector<HTMLElement>("[data-editor-field]") ?? target)?.focus();
   }
-  function deleteSelected() {
+  async function deleteSelected() {
     for (const row of selectedRows) session.remove(row);
     selected.clear();
+    await tick();
+    document.querySelector<HTMLElement>(".editor-drafts button")?.focus();
+  }
+  async function closeBulk() {
+    bulkOpen = false;
+    selected.clear();
+    await tick();
+    (document.querySelector<HTMLElement>(".editor-drafts button") ?? document.getElementById("editor-filter"))?.focus();
   }
   // The device a person works on, shared with others after a short pause.
   let focusedDevice = $derived.by(() => {
@@ -168,6 +185,7 @@
     if (!row) return;
     if (row.kind === "bacnet" && !session.expanded.includes(row.parentId)) await session.toggleChildren(row.parentId);
     if (specifications.some((item) => item.field === session.error?.field)) showSpecs = true;
+    if (session.error?.field && hidden.includes(session.error.field)) toggleHidden(session.error.field, true);
     if (detailColumns[row.kind].some((item) => item.field === session.error?.field)) showDetails = true;
     if ((showDetails || showSpecs) && row.kind === "device") await session.loadDeviceDetails();
     await tick();
@@ -307,7 +325,7 @@
 
   {#if selected.size && session.canWrite}
     <div class="editor-drafts workspace-panel editor-selection" aria-label="Auswahl">
-      <span>{selectedRows.length} {selectedRows.length === 1 ? "Feldgerät" : "Feldgeräte"} ausgewählt</span>
+      <span role="status">{selectedRows.length} {selectedRows.length === 1 ? "Feldgerät" : "Feldgeräte"} ausgewählt</span>
       <button type="button" class="secondary" disabled={session.locked || !selectedRows.length} onclick={() => (bulkOpen = true)}>Mehrfach bearbeiten</button>
       <button type="button" class="secondary" disabled={session.locked || !selectedRows.length} onclick={deleteSelected}>Ausgewählte löschen vormerken</button>
       <button type="button" class="secondary" onclick={() => selected.clear()}>Auswahl aufheben</button>
@@ -374,14 +392,14 @@
                 onpointerdown={(event) => resize(column.field, event)} onkeydown={(event) => resizeKey(column.field, event)}
                 ondblclick={() => { setWidth(column.field, undefined); rememberText("widths", JSON.stringify(widths)); }}></span>
             </th>
-            {#if index === 1}<th scope="col">SPS-System</th>{/if}
+            {#if column.field === systemAfter}<th scope="col">SPS-System</th>{/if}
           {/each}
           <th scope="col">Aktionen</th>
         </tr></thead>
         <tbody>
           {#each groups as section (section.key)}
           {#if section.label}
-            <tr class="editor-group"><th scope="colgroup" colspan={group.length + 2 + (session.canWrite ? 1 : 0)}>{section.label} <span>· {section.rows.length}</span></th></tr>
+            <tr class="editor-group"><th scope="rowgroup" colspan={group.length + 2 + (session.canWrite ? 1 : 0)}>{section.label} <span>· {section.rows.length}</span></th></tr>
           {/if}
           {#each section.rows as row (row.id)}
             <tr id={"editor-row-" + row.id} data-row-id={row.id} tabindex="-1" class:row-draft={session.has(row)} class:row-deleted={session.deleted(row)} class:row-selected={selected.has(row.id)}>
@@ -396,7 +414,7 @@
               {/if}
               {#each group as column, index (column.field)}
                 <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
-                {#if index === 1}<td class="editor-system"><span class="cell-label">SPS-System</span>{session.systemOf(row)?.name ?? "–"}</td>{/if}
+                {#if column.field === systemAfter}<td class="editor-system"><span class="cell-label">SPS-System</span>{session.systemOf(row)?.name ?? "–"}</td>{/if}
               {/each}
               <td class="editor-row-actions">
                 <button class="secondary" type="button" aria-expanded={session.expanded.includes(row.id)}
@@ -503,7 +521,7 @@
 </section>
 
 {#if bulkOpen}
-  <BulkEdit {session} rows={selectedRows} close={() => { bulkOpen = false; selected.clear(); }} />
+  <BulkEdit {session} rows={selectedRows} close={closeBulk} />
 {/if}
 {#if reviewOpen}
   <DraftReview {session} close={() => (reviewOpen = false)} show={showRow} />
