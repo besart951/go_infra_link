@@ -1,14 +1,19 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import type { EditorRow } from "../src/lib/editor/session.svelte";
 import { signIn } from "./oidc.fixture";
+import { projectTab } from "./navigation";
 
 async function invite(owner: Page, email: string, role: "editor" | "reader") {
+  await projectTab(owner, "Beteiligte");
   await owner.getByLabel("E-Mail-Adresse").fill(email);
   await owner.getByLabel("Zugriff auf das Projekt").selectOption(role);
   await owner.getByRole("button", { name: "Einladungslink erstellen" }).click();
   const link = owner.getByRole("textbox", { name: "Einladungslink", exact: true });
   await expect(link).toBeVisible();
-  return await link.inputValue();
+  const url = await link.inputValue();
+  await projectTab(owner, "Feldgeräte");
+  await expect(owner.getByText("Live verbunden", { exact: true })).toBeVisible();
+  return url;
 }
 
 test("bearbeitet Feldgeräte und BACnet gemeinsam über getrennte Dex-Sitzungen", async ({

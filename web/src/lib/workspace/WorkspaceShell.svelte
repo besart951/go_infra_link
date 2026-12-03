@@ -17,9 +17,9 @@
   import ReceiptText from "@lucide/svelte/icons/receipt-text";
   import X from "@lucide/svelte/icons/x";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
-  import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
   import { logout, WorkspaceError, type Workspace } from "./api";
+  import type { PlanningArea } from "./navigation";
   import "./shell.css";
 
   type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles";
@@ -31,7 +31,7 @@
     workspace?: Workspace | null;
     projectId?: string;
     projectName?: string;
-    section?: "structure" | "catalog" | "devices" | "templates" | "history";
+    section?: PlanningArea;
     onSignOut?: () => void;
     pending?: boolean;
     children: Snippet;
@@ -50,7 +50,6 @@
   let jobsHref = $derived("/auftraege" + projectParam);
   let profilesHref = $derived("/ga-pruefung" + projectParam);
   let accountBadge = $derived(workspace?.email.split("@")[0]?.split(/[._-]/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "");
-  let mayInvite = $derived(workspace?.projects.some((entry) => entry.id === projectId && entry.role === "owner" && entry.canWrite));
 
   function closeNavigation() {
     const drawer = document.getElementById(sidebarId);
@@ -119,7 +118,7 @@
           {#each workspace?.projects ?? [] as entry (entry.id)}
             <li class="infra-project-nav">
               <a href={"/workspace?project=" + encodeURIComponent(entry.id)} data-sveltekit-reload onclick={closeNavigation}
-                aria-current={area === "editor" && entry.id === projectId ? "page" : undefined}>{entry.name}</a>
+                aria-current={(area === "editor" || area === "access") && entry.id === projectId ? "page" : undefined}>{entry.name}</a>
             </li>
           {/each}
         </ul>
@@ -129,29 +128,34 @@
           <p class="infra-caption">Anlagen</p>
           <ul>
             <li><a href={planningHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "structure" ? "page" : undefined}><Layers3 size={16} aria-hidden="true" /><span class="infra-nav-label">Anlagenstruktur</span></a></li>
-            <li><a href={profilesHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "profiles" ? "page" : undefined}><ClipboardCheck size={16} aria-hidden="true" /><span class="infra-nav-label">GA-Planungsprüfung</span></a></li>
-            <li><a href={planningHref + "&bereich=catalog"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "catalog" ? "page" : undefined}><BookOpen size={16} aria-hidden="true" /><span class="infra-nav-label">Kataloge &amp; Alarme</span></a></li>
-            <li><a href={planningHref + "&bereich=templates"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "templates" ? "page" : undefined}><Copy size={16} aria-hidden="true" /><span class="infra-nav-label">Objektvorlagen</span></a></li>
-            <li><a href={organizationHref + "projekt"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "access" ? "page" : undefined}><KeyRound size={16} aria-hidden="true" /><span class="infra-nav-label">Projektzugriff</span></a></li>
-            {#if mayInvite}
-              <li><a href={editorHref + "#beteiligte"} onclick={closeNavigation}><Users size={16} aria-hidden="true" /><span class="infra-nav-label">Beteiligte</span></a></li>
-            {/if}
           </ul>
         </div>
         <div class="infra-nav-group">
-          <p class="infra-caption">Werkzeuge</p>
+          <p class="infra-caption">Vorlagen</p>
           <ul>
-            <li><a href={planningHref + "&bereich=history"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "history" ? "page" : undefined}><History size={16} aria-hidden="true" /><span class="infra-nav-label">Historie</span></a></li>
-            <li><a href={jobsHref} onclick={closeNavigation} aria-current={area === "jobs" ? "page" : undefined}><FileSpreadsheet size={16} aria-hidden="true" /><span class="infra-nav-label">Excel & Aufträge</span></a></li>
+            <li><a href={planningHref + "&bereich=templates"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "templates" ? "page" : undefined}><Copy size={16} aria-hidden="true" /><span class="infra-nav-label">Objektvorlagen</span></a></li>
           </ul>
         </div>
       {/if}
       {#if tenant}
         <div class="infra-nav-group">
-          <p class="infra-caption">Organisation</p>
+          <p class="infra-caption">Stammdaten</p>
           <ul>
-            <li><a href={organizationHref + "teams"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "teams" ? "page" : undefined}><Users size={16} aria-hidden="true" /><span class="infra-nav-label">Teams</span></a></li>
+            {#if projectId}
+              <li><a href={planningHref + "&bereich=catalog"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "catalog" ? "page" : undefined}><BookOpen size={16} aria-hidden="true" /><span class="infra-nav-label">Kataloge &amp; Alarme</span></a></li>
+            {/if}
             <li><a href={organizationHref + "rollen"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "roles" ? "page" : undefined}><ShieldCheck size={16} aria-hidden="true" /><span class="infra-nav-label">Firmenrollen &amp; Phasen</span></a></li>
+            <li><a href={organizationHref + "teams"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "teams" ? "page" : undefined}><Users size={16} aria-hidden="true" /><span class="infra-nav-label">Teams</span></a></li>
+          </ul>
+        </div>
+      {/if}
+      {#if projectId}
+        <div class="infra-nav-group">
+          <p class="infra-caption">Werkzeuge</p>
+          <ul>
+            <li><a href={jobsHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "jobs" ? "page" : undefined}><FileSpreadsheet size={16} aria-hidden="true" /><span class="infra-nav-label">Excel</span></a></li>
+            <li><a href={planningHref + "&bereich=history"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "history" ? "page" : undefined}><History size={16} aria-hidden="true" /><span class="infra-nav-label">Historie</span></a></li>
+            <li><a href={profilesHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "profiles" ? "page" : undefined}><ClipboardCheck size={16} aria-hidden="true" /><span class="infra-nav-label">GA-Planungsprüfung</span></a></li>
           </ul>
         </div>
       {/if}

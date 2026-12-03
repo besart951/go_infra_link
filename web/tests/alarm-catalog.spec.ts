@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { sidebarLink } from "./navigation";
 
 async function createForm(page: Page, kind: string, name: string) {
   await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
@@ -17,8 +18,7 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   await page.goto("/");
   const workspace = await signIn(page, "catalog-" + info.project.name + "@example.test", password);
   const project = workspace.projectId;
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
+  await sidebarLink(page, "Kataloge & Alarme");
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function save() {
     await form.getByRole("button", { name: "Speichern" }).click();
@@ -86,7 +86,7 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   );
   expect(definition.metadata.fields[1].fieldId).toBe(temp.id);
 
-  await page.getByRole("link", { name: "Feldgeräte & BACnet" }).click();
+  await page.goto("/workspace?project=" + project);
   await page.getByLabel("Weitere Felder").check();
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parentId = initial.rows.find((row: { kind: string }) => row.kind === "bacnet").parentId;

@@ -4,6 +4,8 @@
   import "../project.css";import "$lib/workspace/workspace.css";import "$lib/planning/planning.css";
   import ClipboardList from "@lucide/svelte/icons/clipboard-list";
   import WorkspaceShell from "$lib/workspace/WorkspaceShell.svelte";
+  import ProjectHeader from "$lib/workspace/ProjectHeader.svelte";
+  import {roleNames} from "$lib/workspace/api";
   import {readWorkspace, WorkspaceError, type Workspace} from "$lib/workspace/api";
   import type {Facility} from "$lib/planning/session.svelte";
   import {jobs, structure, createJob, readWorkbook, downloadUrl, JobError, kindNames, type JobKind, type JobState, type JobInput} from "$lib/jobs/api";
@@ -119,12 +121,16 @@
   });
 </script>
 <svelte:document onvisibilitychange={visibility}/>
-<svelte:head><title>Aufträge · InfraLink</title></svelte:head>
+<svelte:head><title>Excel · InfraLink</title></svelte:head>
 <div class="workspace planning">
-  <WorkspaceShell area="jobs" title="Aufträge" {workspace} projectId={project?.id} projectName={project?.name}>
-    <div class="infra-page-heading">
-      <h1><ClipboardList size={22} aria-hidden="true" />Aufträge</h1>
-    </div>
+  <WorkspaceShell area="jobs" title="Excel" {workspace} projectId={project?.id} projectName={project?.name}>
+    {#if project}
+      <ProjectHeader projectId={project.id} name={project.name} detail={roleNames[project.role]} readOnly={!project.canWrite} active="excel" />
+    {:else}
+      <div class="infra-page-heading">
+        <h1><ClipboardList size={22} aria-hidden="true" />Excel &amp; Aufträge</h1>
+      </div>
+    {/if}
     {#if phase==="loading"}<p role="status">Aufträge werden geladen …</p>
     {:else if phase==="missing"}<p>Wählen Sie ein Projekt im Arbeitsbereich aus.</p><a href="/workspace">Zum Arbeitsbereich</a>
     {:else if phase==="denied"}<p role="alert">Sie haben keinen Zugriff auf die Aufträge dieses Projekts.</p>

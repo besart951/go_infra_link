@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { signIn } from "./oidc.fixture";
+import { projectTab } from "./navigation";
 import type { EditorRow } from "../src/lib/editor/session.svelte";
 
 async function enqueue(page: Page, path: string, kind: string) {
@@ -42,8 +43,7 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
   };
   const original = await snapshot();
   expect(original.length).toBeGreaterThan(0);
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("link", { name: "Aufträge öffnen" }).click();
+  await projectTab(page, "Excel");
   await page.getByLabel("Auftragsart").selectOption("export");
   const exported = await enqueue(page, path, "export");
   const excel = exported.getByRole("link", { name: "Excel herunterladen" });

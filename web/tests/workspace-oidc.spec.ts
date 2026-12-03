@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { projectTab } from "./navigation";
 
 test("meldet zwei Konten über Dex an und öffnet die Einladung im richtigen Mandanten", async ({
   page,
@@ -27,6 +28,7 @@ test("meldet zwei Konten über Dex an und öffnet die Einladung im richtigen Man
     const project = owner.projects.find((item) => item.role === "owner");
     expect(project?.canWrite).toBe(true);
     expect(owner.tenantId).toBeTruthy();
+    await projectTab(page, "Beteiligte");
     await page.getByLabel("E-Mail-Adresse").fill(guestEmail);
     await page.getByLabel("Zugriff auf das Projekt").selectOption(invitedRole);
     await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
