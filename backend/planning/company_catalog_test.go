@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/besart951/go_infra_link/backend/access"
+	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/testdb"
 )
 
@@ -116,5 +117,86 @@ func TestCompanyCatalogScopeHistoryRestoreAndInvalidation(t *testing.T) {
 	var used InUse
 	if _, err = change(admin, Change{Action: "catalog.delete", ID: part.ID, Revision: restored.Revision}); !errors.As(err, &used) || used.Count < 1 {
 		t.Fatal("referenced entry deletable", err)
+	}
+}
+
+func TestDesignationCodesAndComputedDesignation(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Open(t)
+	store := Store{pool}
+	users := access.Store{Pool: pool}
+	id := rand.Text()
+	token, err := users.StartSession(ctx, access.Identity{Issuer: "fixture", Subject: id, Email: id + "@example.test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := users.Workspace(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(c Change) (Result, error) {
+		c.Operation = rand.Text()
+		return store.CompanyCatalogChange(ctx, token, ws.TenantID, c)
+	}
+	pu, err := change(Change{Action: "catalog.create", Kind: "system_part", Name: "Pumpe", Code: "pu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = change(Change{Action: "catalog.create", Kind: "system_part", Name: "Puffer", Code: "PU"}); !errors.As(err, new(editor.Invalid)) {
+		t.Fatal("duplicate code accepted", err)
+	}
+	derived, err := change(Change{Action: "catalog.create", Kind: "system_part", Name: "Pumpengruppe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fue, err := change(Change{Action: "catalog.create", Kind: "device_type", Name: "Fühler", Parent: pu.ID, Code: "FUE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.CompanyCatalog(ctx, token, ws.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]string{}
+	for _, e := range state.Catalog {
+		codes[e.ID] = e.Code
+	}
+	if codes[pu.ID] != "PU" || codes[derived.ID] != "PUM" || codes[fue.ID] != "FUE" {
+		t.Fatal("codes", codes)
+	}
+
+	// Building G100 group 1, SPS system 1 under controller AAA give the original designation.
+	project := ws.ProjectID
+	node := func(c Change) Result {
+		t.Helper()
+		c.Operation = rand.Text()
+		r, err := store.Change(ctx, token, project, c)
+		if err != nil {
+			t.Fatal(c.Kind, err)
+		}
+		return r
+	}
+	var systemType string
+	if err = pool.QueryRow(ctx, "SELECT id::text FROM planning_catalog WHERE tenant_id=$1 AND kind='system_type' LIMIT 1", ws.TenantID).Scan(&systemType); err != nil {
+		t.Fatal(err)
+	}
+	building := node(Change{Action: "node.create", Kind: "building", Name: "Haus", Details: &StructureDetails{Code: "G100", BuildingGroup: 1}})
+	cabinet := node(Change{Action: "node.create", Kind: "cabinet", Name: "SC1", Parent: building.ID, Details: &StructureDetails{Number: "1"}})
+	controller := node(Change{Action: "node.create", Kind: "controller", Name: "DDC", Parent: cabinet.ID, Details: &StructureDetails{GADevice: "AAA"}})
+	system := node(Change{Action: "node.create", Kind: "system", Name: "Heizung", Parent: controller.ID, SystemType: systemType, Details: &StructureDetails{Number: "1"}})
+	var device string
+	if err = pool.QueryRow(ctx, "SELECT id::text FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND kind='device' LIMIT 1", ws.TenantID, project).Scan(&device); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE editor_rows SET fields=fields||jsonb_build_object('systemPartId',$3::text,'apparatId',$4::text,'number','3') WHERE tenant_id=$1 AND id=$2`, ws.TenantID, device, pu.ID, fue.ID); err != nil {
+		t.Fatal(err)
+	}
+	node(Change{Action: "device.assign", ID: device, Parent: system.ID, Revision: 1})
+	var designation string
+	if err = pool.QueryRow(ctx, "SELECT coalesce(device_designation($1,$2),'')", ws.TenantID, device).Scan(&designation); err != nil {
+		t.Fatal(err)
+	}
+	if designation != "G100_1_0001_AAA_PUFUE03" {
+		t.Fatal("designation", designation)
 	}
 }

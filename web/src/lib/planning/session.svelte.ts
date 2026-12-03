@@ -60,7 +60,6 @@ export type Entry = {
 export type Assignment = {
   deviceId: string;
   systemId: string;
-  typeId: string;
   alarmId: string;
   revision: number;
 };

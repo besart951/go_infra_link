@@ -49,10 +49,13 @@
   let numberMin = $state<number>();
   let numberMax = $state<number>();
   let requiredParent = $derived(parents[kind]);
+  // System parts and apparats contribute their code to the device designation.
+  let coded = $derived(kind === "system_part" || kind === "device_type");
 
   function details(entry: Entry) {
     const parts = [
       entry.kind === "system_type" ? `${entry.code} · ${entry.numberMin}–${entry.numberMax}` : "",
+      entry.kind === "system_part" || entry.kind === "device_type" ? entry.code : "",
       entry.parentId ? (names.get(entry.parentId) ?? "") : "",
       catalogSummary(entry, session.catalog),
       entry.notificationId ? (names.get(entry.notificationId) ?? "Meldeklasse") : "",
@@ -87,6 +90,7 @@
       metadata,
       notificationId: kind === "alarm_definition" ? notification : "",
       ...(kind === "system_type" ? { code, numberMin, numberMax } : {}),
+      ...(coded ? { code } : {}),
     });
     if (result) mode = null;
     else if (session.invalidField) {
@@ -200,6 +204,12 @@
           <option value="">Ohne Zuordnung</option>
           {#each session.entries(requiredParent) as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
         </select>
+      {/if}
+      {#if coded}
+        <label for="catalog-code">Code</label>
+        <input id="catalog-code" name="code" bind:value={code} maxlength="8" pattern="[A-Za-z0-9]{"{"}1,8{"}"}" autocapitalize="characters"
+          disabled={session.busy} aria-invalid={session.invalidField === "code" || undefined} aria-describedby="catalog-code-hint" />
+        <p class="hint" id="catalog-code-hint">{session.invalidField === "code" ? "Verwenden Sie einen freien Code aus Buchstaben und Ziffern." : "Teil des Kennzeichens, z. B. PU oder FUE. Leer lassen für einen Vorschlag aus dem Namen."}</p>
       {/if}
       {#if kind === "system_type"}
         <label for="catalog-code">Typcode</label><input id="catalog-code" name="code" bind:value={code} required maxlength="24" pattern={"[A-Za-z0-9_\\-]{1,24}"} disabled={session.busy} aria-invalid={session.invalidField === "code" || undefined} />

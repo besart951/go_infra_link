@@ -4,10 +4,10 @@
   import "../project.css";import "$lib/workspace/workspace.css";import "$lib/planning/planning.css";
   import WorkspaceShell from "$lib/workspace/WorkspaceShell.svelte";
   import {PlanningSession} from "$lib/planning/session.svelte";
-  import Structure from "$lib/planning/Structure.svelte";import Devices from "$lib/planning/Devices.svelte";
+  import Structure from "$lib/planning/Structure.svelte";
   import Templates from "$lib/planning/Templates.svelte";import History from "$lib/planning/History.svelte";
   import ProjectHeader from "$lib/workspace/ProjectHeader.svelte";
-  import {planningArea, planningAreas, projectSections, type PlanningArea} from "$lib/workspace/navigation";
+  import {planningArea, planningAreas, projectHref, projectSections, type PlanningArea} from "$lib/workspace/navigation";
   let tab=$state<PlanningArea>("structure");
   let title=$derived(projectSections[planningAreas[tab]]);
   let session=$state<PlanningSession>();
@@ -17,6 +17,8 @@
     const project = query.get("project");
     // The company catalogue moved to the master data pages.
     if (query.get("bereich") === "catalog") { location.replace("/stammdaten/kataloge"); return; }
+    // Device assignments moved into the field device grid.
+    if (query.get("bereich") === "devices" && project) { location.replace(projectHref(project, "devices")); return; }
     tab = planningArea(query.get("bereich"));
     if(!project){missing=true;return;}
     session=new PlanningSession(project);void session.load();
@@ -37,7 +39,6 @@
     {:else}
       <p role="status" class="planning-status">{session.message}</p>
       {#if tab === "structure"}<Structure {session} />
-      {:else if tab === "devices"}<Devices {session} />
       {:else if tab === "templates"}<Templates {session} />
       {:else}<History {session} />{/if}
     {/if}

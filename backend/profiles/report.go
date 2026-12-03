@@ -125,7 +125,7 @@ func readData(ctx context.Context, tx pgx.Tx, actor access.Actor) (data, error) 
 
 	rows, err = tx.Query(ctx, `SELECT r.id::text,coalesce(r.parent_id::text,''),coalesce(a.system_id::text,''),
        CASE WHEN r.kind='device' THEN jsonb_strip_nulls(jsonb_build_object(
-           'designation',r.fields->'designation','name',r.fields->'name','power',r.fields->'power',
+           'designation',to_jsonb(coalesce(device_designation(r.tenant_id,r.id),r.fields->>'designation')),'name',r.fields->'name','power',r.fields->'power',
            'amperage',r.fields->'amperage','acdc',r.fields->'acdc','phases',r.fields->'phases'))
        ELSE jsonb_strip_nulls(jsonb_build_object('fixedText',r.fields->'fixedText','softwareType',r.fields->'softwareType',
            'softwareNumber',r.fields->'softwareNumber','hardwareType',r.fields->'hardwareType','hardwareQuantity',r.fields->'hardwareQuantity',

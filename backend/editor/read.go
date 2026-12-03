@@ -23,8 +23,34 @@ type rowPage struct {
 	DraftScope string `json:"draftScope,omitempty"`
 }
 
-func (s Store) readDevicePage(ctx context.Context, token, project, device, system, query string, offset int, full bool) (rowPage, error) {
+// sortable device columns; each sort ends with the row ID for stable pages.
+var sortable = map[string]string{
+	"designation": "coalesce(device_designation(r.tenant_id,r.id),r.fields->>'designation')",
+	"name":        "r.fields->>'name'", "bmk": "r.fields->>'bmk'", "description": "r.fields->>'description'",
+	"number": "lpad(r.fields->>'number',2,'0')",
+}
+
+func orderClause(sort string) (string, bool) {
+	if sort == "" {
+		return "r.id", true
+	}
+	direction := "ASC"
+	if strings.HasPrefix(sort, "-") {
+		sort, direction = sort[1:], "DESC"
+	}
+	expr, ok := sortable[sort]
+	if !ok {
+		return "", false
+	}
+	return "lower(" + expr + ") " + direction + " NULLS LAST,r.id", true
+}
+
+func (s Store) readDevicePage(ctx context.Context, token, project, device, system, query, sort string, offset int, full bool) (rowPage, error) {
 	out := rowPage{}
+	order, ok := orderClause(sort)
+	if !ok || (device != "" && sort != "") {
+		return out, access.ErrInput
+	}
 	if (device != "" && !uuidText(device)) || (system != "" && system != "unassigned" && !uuidText(system)) ||
 		!textField(query, 0, 250) || offset < 0 || offset > 2147483647 {
 		return out, access.ErrInput
@@ -55,7 +81,7 @@ func (s Store) readDevicePage(ctx context.Context, token, project, device, syste
               AND ($4='' OR ($4='unassigned' AND a.system_id IS NULL) OR a.system_id::text=$4)
               AND ($5='' OR EXISTS (
                   SELECT 1 FROM jsonb_each_text(r.fields) v WHERE strpos(lower(v.value),lower($5))>0
-              ) OR (r.kind='device' AND EXISTS (
+              ) OR (r.kind='device' AND strpos(lower(coalesce(device_designation(r.tenant_id,r.id),'')),lower($5))>0) OR (r.kind='device' AND EXISTS (
                   SELECT 1 FROM project_editor_rows child, jsonb_each_text(child.fields) v
                   WHERE child.tenant_id=r.tenant_id AND child.project_id=r.project_id AND child.parent_id=r.id
                     AND strpos(lower(v.value),lower($5))>0
@@ -67,7 +93,7 @@ func (s Store) readDevicePage(ctx context.Context, token, project, device, syste
 		rows, err := tx.Query(ctx, `SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,
             CASE WHEN $8::boolean OR r.kind='bacnet' THEN r.fields
                  ELSE jsonb_build_object('designation',r.fields->>'designation','name',r.fields->>'name') END`+
-			matches+" ORDER BY r.id OFFSET $6 LIMIT $7", append(args, offset, editorPageSize, full)...)
+			matches+" ORDER BY "+order+" OFFSET $6 LIMIT $7", append(args, offset, editorPageSize, full)...)
 		if err != nil {
 			return err
 		}
@@ -139,7 +165,7 @@ func (s Store) readEditorRoutes(mux *http.ServeMux, identity *auth.App) {
 			return
 		}
 		out, err := s.readDevicePage(r.Context(), identity.Session(r), r.PathValue("id"), r.PathValue("device"),
-			values.Get("system"), strings.TrimSpace(values.Get("q")), offset, values.Get("fields") == "full")
+			values.Get("system"), strings.TrimSpace(values.Get("q")), values.Get("sort"), offset, values.Get("fields") == "full")
 		if err != nil {
 			failure(w, err)
 			return

@@ -19,7 +19,6 @@ test("führt Projektbereiche in einer Reiterleiste und die Seitenleiste in feste
   await expect(tabs.getByRole("link")).toHaveText([
     "Struktur",
     "Feldgeräte",
-    "Gerätezuordnungen",
     "Objektvorlagen",
     "Beteiligte",
     "Excel",

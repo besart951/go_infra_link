@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { createCatalogEntry, openCatalogKind, projectTab, sidebarLink } from "./navigation";
+import { createCatalogEntry, openCatalogKind, projectTab } from "./navigation";
 
 async function add(
   page: Page,
@@ -128,23 +128,38 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
     { label: "Anlagenteil", name: "Wärmeerzeugung" },
     true,
   );
-  await page.goto("/planung?project=" + project.id);
-  await projectTab(page, "Gerätezuordnungen");
+  const deviceRows = async () =>
+    (await (await page.request.get(path + "/snapshot")).json()).rows as {
+      id: string;
+      parentId: string;
+      kind: string;
+      values: { designation?: string; apparatId?: string };
+    }[];
+  const t01 = (await deviceRows()).find((row) => row.values.designation === "T01")!;
+  await page.goto("/workspace?project=" + project.id);
   await page.getByRole("button", { name: "Zuordnungen für T01 bearbeiten" }).click();
   const mapping = page.getByRole("form", { name: "Gerät zuordnen" });
-  await mapping.getByLabel("Anlage", { exact: true }).selectOption({ label: "Heizung" });
-  await mapping.getByLabel("Apparat", { exact: true }).selectOption({ label: "Temperaturfühler" });
-  await mapping.getByRole("button", { name: "Zuordnungen speichern" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "T01" })).toContainText(
-    "Temperaturfühler",
-  );
+  await mapping.getByLabel("SPS-System", { exact: true }).selectOption({ label: "Heizung" });
+  await mapping.getByRole("button", { name: "Zuordnung speichern" }).click();
+  await expect(mapping).toHaveCount(0);
+  const t01Row = page.locator('[data-row-id="' + t01.id + '"]');
+  await expect(t01Row).toContainText("Heizung");
+  await page.getByLabel("Weitere Felder").check();
+  await t01Row
+    .locator("#cell-" + t01.id + "-systemPartId")
+    .selectOption({ label: "Wärmeerzeugung" });
+  await t01Row
+    .locator("#cell-" + t01.id + "-apparatId")
+    .selectOption({ label: "Temperaturfühler" });
+  await page.getByRole("button", { name: "Entwurf speichern" }).click();
+  await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
   await openCatalogKind(page, "device_type");
   await page.getByRole("button", { name: "Temperaturfühler löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
   await expect(page.getByRole("dialog").getByRole("status")).toContainText(/verwendet/);
   await page.getByRole("dialog").getByRole("button", { name: "Schliessen" }).click();
   await page.goto("/planung?project=" + project.id);
-  await sidebarLink(page, "Objektvorlagen");
+  await projectTab(page, "Objektvorlagen");
   await page.getByRole("button", { name: "Vorlage erfassen" }).click();
   const template = page.getByRole("form", { name: "Objektvorlage bearbeiten" });
   await template.getByLabel("Quellgerät").selectOption({ label: "T01 · Raumtemperatur" });
@@ -155,26 +170,19 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await template.getByLabel("Kennzeichen des neuen Feldgeräts").fill("T02");
   await template.getByRole("button", { name: "Gerät aus Vorlage erstellen" }).click();
   await expect(template).toHaveCount(0);
-  await projectTab(page, "Gerätezuordnungen");
-  await expect(page.getByRole("listitem").filter({ hasText: "T02" })).toContainText(
-    "Temperaturfühler",
-  );
-  const snapshot = await (await page.request.get(path + "/snapshot")).json();
-  const rows = snapshot.rows as {
-    id: string;
-    parentId: string;
-    values: { designation?: string };
-  }[];
+  const rows = await deviceRows();
   const copy = rows.find((row) => row.values.designation === "T02");
   expect(copy).toBeDefined();
+  expect(copy?.values.apparatId).toBe(rows.find((row) => row.id === t01.id)?.values.apparatId);
   expect(rows.filter((row) => row.parentId === copy?.id)).toHaveLength(2);
   const second = await page.request.post(path + "/planning", {
     headers: { Origin: new URL(page.url()).origin },
     data: { action: "project.create", name: "Bauabschnitt Ost", operationId: crypto.randomUUID() },
   });
   expect(second.ok()).toBe(true);
-  await page.reload();
-  const copiedRow = page.getByRole("listitem").filter({ hasText: "T02 · Raumtemperatur" });
+  await page.goto("/workspace?project=" + project.id);
+  await page.getByRole("button", { name: "Zuordnungen für T02 bearbeiten" }).click();
+  const copiedRow = page.getByRole("dialog", { name: "Zuordnung · T02" });
   const disclosure = copiedRow.locator("summary");
   await disclosure.focus();
   await disclosure.press("Enter");

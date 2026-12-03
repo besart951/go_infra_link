@@ -146,7 +146,7 @@ func applyTemplate(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 		return out, err
 	}
 	if v := body.Assignment; v != nil {
-		if _, err = assign(ctx, tx, a, Change{Action: "device.assign", ID: device.Row.ID, Parent: v.System, Type: v.Type, Alarm: v.Alarm}); err != nil {
+		if _, err = assign(ctx, tx, a, Change{Action: "device.assign", ID: device.Row.ID, Parent: v.System, Alarm: v.Alarm}); err != nil {
 			return out, err
 		}
 	}

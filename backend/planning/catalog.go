@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/besart951/go_infra_link/backend/access"
@@ -69,7 +71,8 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	if !textOK(c.Name) {
 		return out, access.ErrInput
 	}
-	if c.Kind != "system_type" && (c.Code != "" || c.NumberMin != 0 || c.NumberMax != 0) {
+	coded := c.Kind == "system_type" || c.Kind == "system_part" || c.Kind == "device_type"
+	if (!coded && c.Code != "") || (c.Kind != "system_type" && (c.NumberMin != 0 || c.NumberMax != 0)) {
 		return out, invalidStructure("code")
 	}
 	metadata := old.Metadata
@@ -174,6 +177,12 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	default:
 		return out, access.ErrInput
 	}
+	if c.Kind == "system_part" || c.Kind == "device_type" {
+		if c.Code, err = designationCode(ctx, tx, a.Tenant, c, old); err != nil {
+			return out, err
+		}
+		c.NumberMin, c.NumberMax = 0, 0
+	}
 	if old.ID == "" {
 		err = tx.QueryRow(ctx, "INSERT INTO planning_catalog(tenant_id,kind,name,parent_id,notification_id,code,number_min,number_max,metadata) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,$6,$7,$8,$9) RETURNING id::text,revision", a.Tenant, c.Kind, c.Name, c.Parent, c.Notification, c.Code, c.NumberMin, c.NumberMax, metadata).Scan(&out.ID, &out.Revision)
 	} else {
@@ -231,9 +240,6 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 			return out, access.ErrInput
 		}
 	}
-	if err := catalogKind(ctx, tx, a.Tenant, c.Type, "device_type"); err != nil {
-		return out, err
-	}
 	if err := catalogKind(ctx, tx, a.Tenant, c.Alarm, "alarm_definition"); err != nil {
 		return out, err
 	}
@@ -263,8 +269,8 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 	if len(old) == 0 && c.Revision != 0 || len(old) > 0 && old[0].Revision != c.Revision {
 		return out, ErrConflict
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO device_assignments(tenant_id,project_id,device_id,system_id,type_id,alarm_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid)
- ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,type_id=excluded.type_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, storage, c.ID, c.Parent, c.Type, c.Alarm).Scan(&out.ID, &out.Revision)
+	err = tx.QueryRow(ctx, `INSERT INTO device_assignments(tenant_id,project_id,device_id,system_id,alarm_id) VALUES($1,$2,$3,NULLIF($4,'')::uuid,NULLIF($5,'')::uuid)
+ ON CONFLICT(tenant_id,project_id,device_id) DO UPDATE SET system_id=excluded.system_id,alarm_id=excluded.alarm_id,revision=device_assignments.revision+1 RETURNING device_id::text,revision`, a.Tenant, storage, c.ID, c.Parent, c.Alarm).Scan(&out.ID, &out.Revision)
 	if err != nil {
 		return out, err
 	}
@@ -285,5 +291,61 @@ func assign(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, e
 		a.Tenant, visibleBefore, c.ID); err != nil {
 		return out, err
 	}
-	return out, history(ctx, tx, a, c.ID, "assignment", c.Action, out.Revision, before, Assignment{c.ID, c.Parent, c.Type, c.Alarm, out.Revision})
+	return out, history(ctx, tx, a, c.ID, "assignment", c.Action, out.Revision, before, Assignment{c.ID, c.Parent, c.Alarm, out.Revision})
+}
+
+var deviceCode = regexp.MustCompile("^[A-Z0-9]{1,8}$")
+
+// designationCode returns the code a system part or apparat contributes to
+// the device designation. A blank code keeps the stored one or is derived
+// from the name with a numeric suffix until it is unique in the company.
+func designationCode(ctx context.Context, tx pgx.Tx, tenant string, c Change, old Entry) (string, error) {
+	code := strings.ToUpper(strings.TrimSpace(c.Code))
+	taken := func(candidate string) (bool, error) {
+		var used bool
+		err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind=$2 AND code=$3 AND id::text<>$4)", tenant, c.Kind, candidate, old.ID).Scan(&used)
+		return used, err
+	}
+	if code == "" && old.Code != "" {
+		return old.Code, nil
+	}
+	if code != "" {
+		if !deviceCode.MatchString(code) {
+			return "", invalidStructure("code")
+		}
+		used, err := taken(code)
+		if err != nil {
+			return "", err
+		}
+		if used {
+			return "", invalidStructure("code")
+		}
+		return code, nil
+	}
+	stem := strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, strings.ToUpper(c.Name))
+	if len(stem) > 3 {
+		stem = stem[:3]
+	}
+	if stem == "" {
+		stem = "X"
+	}
+	for n := 1; n < 10000; n++ {
+		candidate := stem
+		if n > 1 {
+			candidate += strconv.Itoa(n)
+		}
+		used, err := taken(candidate)
+		if err != nil {
+			return "", err
+		}
+		if !used {
+			return candidate, nil
+		}
+	}
+	return "", invalidStructure("code")
 }

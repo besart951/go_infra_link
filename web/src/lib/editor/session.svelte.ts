@@ -23,7 +23,7 @@ type Snapshot = {
   references?: EditorRow[];
   draftScope?: string;
 };
-type View = { system: string; query: string; page: number };
+type View = { system: string; query: string; page: number; sort: string };
 type RowPage = { page: number; total: number; ids: string[] };
 const pageSize = 100;
 const retainLimit = 40;
@@ -143,7 +143,7 @@ export class ProjectSession {
     private readonly onAccessChange: () => Promise<void>,
     link: EditorLink | null = null,
   ) {
-    this.view = { system: initialSystem, page: 0, query: initialQuery };
+    this.view = { system: initialSystem, page: 0, query: initialQuery, sort: "designation" };
     this.path = "/api/projects/" + encodeURIComponent(projectId);
     this.linked = link;
   }
@@ -340,6 +340,7 @@ export class ProjectSession {
       system: this.view.system,
       offset: String(this.view.page * pageSize),
       fields: this.includeDetails ? "full" : "summary",
+      sort: this.view.sort,
     });
   }
 
@@ -349,10 +350,16 @@ export class ProjectSession {
     await this.connect(true);
   }
 
-  selectView(system: string, query: string, page = 0) {
-    if (system === this.view.system && query === this.view.query && page === this.view.page) return;
+  selectView(system: string, query: string, page = 0, sort = this.view.sort) {
+    if (
+      system === this.view.system &&
+      query === this.view.query &&
+      page === this.view.page &&
+      sort === this.view.sort
+    )
+      return;
     this.linked = null;
-    this.view = { system, query, page };
+    this.view = { system, query, page, sort };
     clearTimeout(this.liveRefresh);
     void this.connect(true);
   }
@@ -420,7 +427,7 @@ export class ProjectSession {
     return rows;
   }
 
-  private async refreshOptions() {
+  async refreshOptions() {
     const generation = this.generation;
     try {
       const response = await fetch(this.path + "/planning", {
@@ -461,6 +468,57 @@ export class ProjectSession {
           .filter(Boolean)
           .join(" · "),
       }));
+  }
+
+  /** Current device sort; a leading "-" sorts descending. */
+  sortKey = $state("designation");
+
+  sortBy(field: string) {
+    const next = this.sortKey === field ? "-" + field : field;
+    this.sortKey = next;
+    this.selectView(this.view.system, this.view.query, 0, next);
+  }
+
+  /** SPS system the device is assigned to in this project. */
+  systemOf(row: EditorRow) {
+    const id = this.planning.assignments.find((item) => item.deviceId === row.id)?.systemId ?? "";
+    return this.planning.nodes.find((node) => node.id === id);
+  }
+
+  /**
+   * The designation formed like the original InfraLink: building code and
+   * group, four-digit SPS system number, GA device, then system part,
+   * apparat and two-digit number. Empty while a part is missing.
+   */
+  designation(row: EditorRow) {
+    if (row.kind !== "device") return "";
+    const system = this.systemOf(row);
+    const node = (id = "") => this.planning.nodes.find((item) => item.id === id);
+    const controller = node(system?.parentId);
+    const building = node(node(controller?.parentId)?.parentId);
+    const code = (id: string) => this.planning.catalog.find((entry) => entry.id === id)?.code ?? "";
+    const part = code(this.value(row, "systemPartId"));
+    const apparat = code(this.value(row, "apparatId"));
+    const number = this.value(row, "number");
+    const systemNumber = system?.details?.number ?? "";
+    if (
+      !building?.details?.code ||
+      !/^[0-9]+$/.test(systemNumber) ||
+      !controller?.details?.gaDevice ||
+      !part ||
+      !apparat ||
+      !/^[0-9]+$/.test(number)
+    )
+      return "";
+    return [
+      building.details.code,
+      String(building.details.buildingGroup ?? ""),
+      systemNumber.padStart(4, "0"),
+      controller.details.gaDevice,
+      part + apparat + number.padStart(2, "0"),
+    ]
+      .filter(Boolean)
+      .join("_");
   }
 
   value(row: EditorRow, field: Field) {
