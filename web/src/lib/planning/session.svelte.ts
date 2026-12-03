@@ -71,6 +71,7 @@ export type Template = {
   sourceVersion?: number;
 };
 export type Planning = {
+  project?: { name: string; revision: number; canManage: boolean };
   deviceLinks?: {
     deviceId: string;
     projectId: string;

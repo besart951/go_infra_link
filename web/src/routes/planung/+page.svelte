@@ -7,6 +7,7 @@
   import Structure from "$lib/planning/Structure.svelte";
   import Templates from "$lib/planning/Templates.svelte";import History from "$lib/planning/History.svelte";
   import ProjectHeader from "$lib/workspace/ProjectHeader.svelte";
+  import ProjectSettings from "$lib/projects/ProjectSettings.svelte";
   import {planningArea, planningAreas, projectHref, projectSections, type PlanningArea} from "$lib/workspace/navigation";
   let tab=$state<PlanningArea>("structure");
   let title=$derived(projectSections[planningAreas[tab]]);
@@ -40,6 +41,7 @@
       <p role="status" class="planning-status">{session.message}</p>
       {#if tab === "structure"}<Structure {session} />
       {:else if tab === "templates"}<Templates {session} />
+      {:else if tab === "settings"}<ProjectSettings {session} />
       {:else}<History {session} />{/if}
     {/if}
   </WorkspaceShell>

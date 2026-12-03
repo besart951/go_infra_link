@@ -1,9 +1,11 @@
 <script lang="ts">
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Search from "@lucide/svelte/icons/search";
-  import { roleNames, type Project } from "./api";
+  import ProjectCreate from "$lib/projects/ProjectCreate.svelte";
+  import { roleNames, type Workspace } from "./api";
 
-  let { projects }: { projects: Project[] } = $props();
+  let { workspace }: { workspace: Workspace } = $props();
+  let projects = $derived(workspace.projects);
   let search = $state("");
   let filtered = $derived(projects.filter((project) =>
     project.name.toLocaleLowerCase("de-CH").includes(search.trim().toLocaleLowerCase("de-CH")),
@@ -11,10 +13,13 @@
 </script>
 
 <section class="workspace-panel infra-project-list" aria-label="Projektliste">
-  <label for="project-search" class="infra-visually-hidden">Projekte suchen</label>
-  <div class="infra-search">
-    <Search size={16} aria-hidden="true" />
-    <input type="search" id="project-search" placeholder="Suchen …" bind:value={search} />
+  <div class="infra-project-toolbar">
+    <label for="project-search" class="infra-visually-hidden">Projekte suchen</label>
+    <div class="infra-search">
+      <Search size={16} aria-hidden="true" />
+      <input type="search" id="project-search" placeholder="Suchen …" bind:value={search} />
+    </div>
+    <ProjectCreate {workspace} />
   </div>
   {#if filtered.length}
     <table>
@@ -38,6 +43,13 @@
 <style>
   .infra-project-list {
     min-width: 0;
+  }
+  .infra-project-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
   }
   table {
     width: 100%;
@@ -75,7 +87,7 @@
     margin-top: 0.75rem;
     font-size: 0.8125rem;
   }
-  .infra-search + p {
+  .infra-project-toolbar + p {
     margin-top: 0.75rem;
   }
   @media (pointer: coarse) {

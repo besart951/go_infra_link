@@ -91,7 +91,6 @@
       ? [building.details.code, cabinet.details.number, ga].join("_").toUpperCase()
       : ga;
   }
-  let newProject=$state("");
   let linkId=$state("");
   let target=$state("");
   let linkAction=$state("node.link");
@@ -155,10 +154,6 @@
     event.preventDefault();
     const node=session.data.nodes.find((item)=>item.id===linkId);
     if(node && target) await session.change({action:linkAction,id:node.id,targetProjectId:target,expectedRevision:node.revision});
-  }
-  async function createProject(event:SubmitEvent){
-    event.preventDefault();
-    if(await session.change({action:"project.create",name:newProject.trim()}))newProject="";
   }
 </script>
 <section class="planning-panel" aria-labelledby={prefix+"-title"}>
@@ -290,13 +285,6 @@
           {#each options as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select>
         <label for="link-action">Aktion</label><select id="link-action" name="action" bind:value={linkAction}><option value="node.link">Verknüpfen</option><option value="node.unlink">Verknüpfung lösen</option></select>
         <button type="submit" disabled={session.busy}>{linkAction==="node.link"?"Mit Projekt verknüpfen":"Verknüpfung lösen"}</button>
-      </form></details>
-  {/if}
-  {#if session.project?.role==="owner"}
-    <details class="planning-panel"><summary>Weiteres Projekt erstellen</summary>
-      <form method="post" class="planning-form" aria-label="Projekt erstellen" onsubmit={createProject}>
-        <label for="new-project">Projektname</label><input id="new-project" name="projectName" required maxlength="160" bind:value={newProject}/>
-        <button type="submit" disabled={session.busy}>Projekt erstellen</button>
       </form></details>
   {/if}
 {/if}
