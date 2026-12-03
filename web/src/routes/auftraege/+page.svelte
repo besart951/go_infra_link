@@ -513,7 +513,7 @@
   .live-notice:empty { display: none; }
   .choice, .areas { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .choice legend, .areas legend { margin-bottom: 4px; padding: 0; font-size: .8125rem; font-weight: 500; }
-  .choice label, .areas label { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: .875rem; overflow-wrap: anywhere; }
+  .choice label, .areas label { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
   .areas { max-height: 16rem; overflow: auto; overscroll-behavior: contain; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
   .areas label.nested { padding-inline-start: 24px; }
   .copy-form { border-top: 1px solid var(--border); }

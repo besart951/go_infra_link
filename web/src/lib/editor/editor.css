@@ -58,8 +58,15 @@
 .live-editor td {
   min-width: 10rem;
 }
-.live-editor input {
+.live-editor input:not([type="checkbox"], [type="radio"]) {
   min-width: 8rem;
+}
+/* Sort buttons and plain headers share one baseline; read-only cells sit level with inputs. */
+.live-editor thead th {
+  vertical-align: bottom;
+}
+.live-editor td.editor-system {
+  vertical-align: middle;
 }
 .live-editor .cell-label {
   position: absolute;

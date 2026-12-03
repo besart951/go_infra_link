@@ -240,7 +240,7 @@
             <tr id={"editor-row-" + row.id} data-row-id={row.id} tabindex="-1" class:row-draft={session.has(row)}>
               {#each group as column, index (column.field)}
                 <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
-                {#if index === 1}<td><span class="cell-label">SPS-System</span>{session.systemOf(row)?.name ?? "–"}</td>{/if}
+                {#if index === 1}<td class="editor-system"><span class="cell-label">SPS-System</span>{session.systemOf(row)?.name ?? "–"}</td>{/if}
               {/each}
               <td class="editor-row-actions">
                 <button class="secondary" type="button" aria-expanded={session.expanded.includes(row.id)}

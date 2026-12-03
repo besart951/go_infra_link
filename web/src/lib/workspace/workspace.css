@@ -27,8 +27,9 @@
   font-weight: 500;
   margin-block: 16px 4px;
 }
+/* Checkboxes and radios keep their native size next to their label. */
 .workspace select,
-.workspace input {
+.workspace input:not([type="checkbox"], [type="radio"]) {
   min-width: 0;
   width: 100%;
   border: 1px solid color-mix(in srgb, var(--muted) 50%, var(--border));

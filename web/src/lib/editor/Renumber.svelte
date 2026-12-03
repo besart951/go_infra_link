@@ -150,6 +150,7 @@
     border-radius: 6px;
   }
   .renumber-devices label {
+    margin: 0;
     display: flex;
     align-items: center;
     gap: 8px;
