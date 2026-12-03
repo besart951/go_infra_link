@@ -218,7 +218,7 @@
                   <label for="import-file">Arbeitsmappe (.xlsx)</label>
                   <input id="import-file" type="file" name="workbook" accept=".xlsx" aria-invalid={fileInvalid} aria-describedby="import-limit" required disabled={!!busy}
                     onchange={(event)=>{file=event.currentTarget.files?.[0]??null;preview=null;fileInvalid=false;reset("import");}}/>
-                  <p class="hint" id="import-limit">Exportierte Arbeitsmappe dieses Projekts, höchstens 2 MiB und 5000 Zeilen. Die Vorschau ändert nichts.</p>
+                  <p class="hint" id="import-limit">Exportierte Arbeitsmappe dieses Projekts, höchstens 2 MiB und 5000 Zeilen. Zeilen ohne ID werden neu angelegt. Die Vorschau ändert nichts.</p>
                 </div>
                 <div class="form-actions">
                   <button type="submit" class={preview?"retry":"start-job"} disabled={!!busy}>{busy==="preview"?"Vorschau wird geprüft …":"Vorschau prüfen"}</button>

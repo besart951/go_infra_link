@@ -281,6 +281,14 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 				return Detail{"invalid_cell", line, headers[i]}
 			}
 		}
+		if values[0] == "" {
+			// A row without ID is new: devices with an optional SPS system, or
+			// BACnet objects below an existing device of the project.
+			if err := importNew(ctx, tx, key, a, op, line, headers, values, extended, known, preview...); err != nil {
+				return err
+			}
+			continue
+		}
 		rec, ok := known[values[0]]
 		if !ok || seen[values[0]] {
 			return Detail{"invalid_cell", line, columns[0]}
@@ -351,6 +359,72 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 	}
 	return nil
 }
+// cellField names the row field behind an editable workbook column.
+func cellField(col int) string {
+	if col < 9 {
+		return fields[col-4]
+	}
+	return engineeringFields[col-12].key
+}
+
+func importNew(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op string, line int, headers, values []string, extended bool, known map[string]bookRow, preview ...*Preview) error {
+	kind, parent := values[1], values[2]
+	switch {
+	case kind != "device" && kind != "bacnet":
+		return Detail{"invalid_cell", line, columns[1]}
+	case values[3] != "" && values[3] != "0":
+		return Detail{"invalid_cell", line, columns[3]}
+	case kind == "device" && parent != "":
+		return Detail{"invalid_cell", line, columns[2]}
+	case kind == "bacnet" && (known[parent].row.Kind != "device"):
+		return Detail{"invalid_cell", line, columns[2]}
+	case kind == "bacnet" && values[9] != "", values[11] != "":
+		// New rows take their SPS system on the device; alarms are set in the grid.
+		return Detail{"invalid_cell", line, columns[9]}
+	}
+	editableEnd := len(headers)
+	if extended {
+		editableEnd--
+		values[editableEnd-1] += values[editableEnd]
+	}
+	row := map[string]string{}
+	for col := 4; col < editableEnd; col++ {
+		if col >= 9 && col < 12 || values[col] == "" {
+			continue
+		}
+		row[cellField(col)] = values[col]
+	}
+	if len(preview) > 0 {
+		p := preview[0]
+		p.Total++
+		if len(p.Changes) < previewLimit {
+			label := row["designation"]
+			if kind == "bacnet" {
+				label = row["fixedText"]
+			}
+			p.Changes = append(p.Changes, CellChange{line, "", kind, label, "Neue Zeile", "", row["name"] + row["fixedText"]})
+		}
+	}
+	_, err := editor.CreateTxHash(ctx, tx, key, a.Project, editor.NewRow{Kind: kind, ParentID: parent, Values: row, SystemID: values[9], OperationID: fmt.Sprintf("%s:%d:new", op, line)})
+	var invalid editor.Invalid
+	if errors.As(err, &invalid) {
+		field := columns[1]
+		for col := 4; col < len(headers); col++ {
+			if (col < 9 || col >= 12) && col < editableEnd && cellField(col) == invalid.Field {
+				field = headers[col]
+			}
+		}
+		if invalid.Field == "systemId" {
+			field = columns[9]
+		}
+		return Detail{"invalid_cell", line, field}
+	}
+	if errors.Is(err, access.ErrInput) {
+		return Detail{"invalid_cell", line, columns[1]}
+	}
+	return err
+}
+
 func handoff(ctx context.Context, tx pgx.Tx, a access.Actor) ([]byte, error) {
 	rows, err := tx.Query(ctx, "SELECT name,address FROM project_facilities WHERE tenant_id=$1 AND project_id=$2 AND kind='controller' AND (trim(name)='' OR trim(address)='') ORDER BY name,id LIMIT 5001", a.Tenant, a.Project)
 	if err != nil {

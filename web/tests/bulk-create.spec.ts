@@ -57,4 +57,45 @@ test("erzeugt mehrere Feldgeräte mit freien Nummern und speichert sie gemeinsam
 
   sheet = await open("2");
   await expect(preview).toHaveText([/PUFUE04$/, /PUFUE05$/]);
+  await sheet.getByRole("button", { name: "Abbrechen" }).click();
+
+  // Renumbering moves the group to a new start; swapping back reuses released numbers.
+  const renumber = async (start: string) => {
+    await page.getByRole("button", { name: "Nummern neu vergeben" }).click();
+    const form = page.getByRole("form", { name: "Nummern neu vergeben" });
+    await expect(form.getByRole("checkbox")).toHaveCount(3);
+    await form.getByLabel("Startnummer").fill(start);
+    await form.getByRole("button", { name: "Vorschau" }).click();
+    return form;
+  };
+  let form2 = await renumber("5");
+  await expect(form2.getByRole("list", { name: "Neue Nummern" }).getByRole("listitem")).toHaveText([
+    /1 → 5$/,
+    /2 → 6$/,
+    /3 → 7$/,
+  ]);
+  await form2.getByRole("button", { name: "Als Entwurf übernehmen" }).click();
+  await expect(page.getByText("3 Zeilen mit Entwürfen")).toBeVisible();
+  await page.getByRole("button", { name: "Entwurf speichern" }).click();
+  await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
+  const numbersNow = async () =>
+    (
+      (await (await page.request.get(path + "/snapshot")).json()).rows as {
+        values: { number?: string };
+      }[]
+    )
+      .map((row) => row.values.number)
+      .filter(Boolean)
+      .sort();
+  expect(await numbersNow()).toEqual(["5", "6", "7"]);
+  form2 = await renumber("1");
+  await expect(form2.getByRole("list", { name: "Neue Nummern" }).getByRole("listitem")).toHaveText([
+    /5 → 1$/,
+    /6 → 2$/,
+    /7 → 3$/,
+  ]);
+  await form2.getByRole("button", { name: "Als Entwurf übernehmen" }).click();
+  await page.getByRole("button", { name: "Entwurf speichern" }).click();
+  await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
+  await expect.poll(numbersNow).toEqual(["1", "2", "3"]);
 });

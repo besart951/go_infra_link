@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -136,6 +137,13 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if err = book.SetCellStr("Geräte", "F2", "Druck"); err != nil {
 		t.Fatal(err)
 	}
+	// A row without ID creates a device.
+	newLine := len(values) + 1
+	for col, value := range map[string]string{"B": "device", "E": "V09", "F": "Neu aus Excel"} {
+		if err = book.SetCellStr("Geräte", fmt.Sprintf("%s%d", col, newLine), value); err != nil {
+			t.Fatal(err)
+		}
+	}
 	buf, err := book.WriteToBuffer()
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +154,10 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview, err := s.PreviewImport(ctx, owner, p, buf.Bytes())
-	if err != nil || preview.Error != nil || preview.Total != 2 || len(preview.Changes) != 2 {
+	if err != nil || preview.Error != nil || preview.Total != 3 || len(preview.Changes) != 3 || preview.Changes[2].Field != "Neue Zeile" {
+		if preview.Error != nil {
+			t.Fatalf("preview error row %d field %q", preview.Error.Row, preview.Error.Field)
+		}
 		t.Fatalf("preview %+v %v", preview, err)
 	}
 	if preview.Changes[0].Field != "Name" || preview.Changes[0].After != "Druck" || preview.Changes[0].Row != 2 {
@@ -194,14 +205,17 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	found, created := false, false
 	for _, r := range updated.Rows {
 		if r.ID == values[1][0] && r.Values["name"] == "Druck" && r.Values["supplier"] == "Beispiel AG" {
 			found = true
 		}
+		if r.Kind == "device" && r.Values["name"] == "Neu aus Excel" {
+			created = true
+		}
 	}
-	if !found {
-		t.Fatal("import value lost")
+	if !found || !created {
+		t.Fatal("import value lost", found, created)
 	}
 	stale := admit(Request{Kind: "import", Operation: rand.Text(), File: buf.Bytes()})
 	if j := process(stale); j.Status != "failed" || j.Detail.Row != 2 || j.Detail.Field != "Revision" {
