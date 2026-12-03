@@ -46,8 +46,22 @@ func (s Store) stateForBrowser(ctx context.Context, token, project string) (Stat
 	if err != nil {
 		return state, err
 	}
-	for i := range state.Catalog {
-		metadata := &state.Catalog[i].Metadata
+	browserRules(state.Catalog)
+	return state, nil
+}
+
+func (s Store) companyCatalogForBrowser(ctx context.Context, token, tenant string) (CompanyCatalog, error) {
+	out, err := s.CompanyCatalog(ctx, token, tenant)
+	if err == nil {
+		browserRules(out.Catalog)
+	}
+	return out, err
+}
+
+// browserRules adds the text form of stored rule JSON for the browser.
+func browserRules(catalog []Entry) {
+	for i := range catalog {
+		metadata := &catalog[i].Metadata
 		for j := range metadata.Fields {
 			field := &metadata.Fields[j]
 			if len(field.Validation) != 0 {
@@ -63,5 +77,4 @@ func (s Store) stateForBrowser(ctx context.Context, token, project string) (Stat
 			}
 		}
 	}
-	return state, nil
 }

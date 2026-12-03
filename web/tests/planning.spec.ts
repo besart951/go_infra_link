@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { projectTab, sidebarLink } from "./navigation";
+import { createCatalogEntry, openCatalogKind, projectTab, sidebarLink } from "./navigation";
 
 async function add(
   page: Page,
@@ -9,14 +9,13 @@ async function add(
   parent?: { label: string; name: string },
   catalog = false,
 ) {
-  await page
-    .getByRole("button", {
-      name: catalog ? "Katalogeintrag erstellen" : "Strukturelement erstellen",
-    })
-    .click();
-  const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
-  await form.getByLabel("Art", { exact: true }).selectOption(kind);
-  await form.getByLabel("Name", { exact: true }).fill(name);
+  let form = page.getByRole("form", { name: "Eintrag bearbeiten" });
+  if (catalog) form = await createCatalogEntry(page, kind, name);
+  else {
+    await page.getByRole("button", { name: "Strukturelement erstellen" }).click();
+    await form.getByLabel("Art", { exact: true }).selectOption(kind);
+    await form.getByLabel("Name", { exact: true }).fill(name);
+  }
   if (kind === "building")
     await form.getByLabel("IWS-Code").fill(name.replace(/[^A-Za-z]/g, "").slice(-4));
   if (parent)
@@ -121,7 +120,6 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await add(page, "system", "Heizung", { label: "SPS-Controller", name: "DDC-1" });
   await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("Haus Nord");
   await expect(page.getByRole("link", { name: "Feldgeräte und BACnet öffnen" })).toBeVisible();
-  await sidebarLink(page, "Kataloge & Alarme");
   await add(page, "system_part", "Wärmeerzeugung", undefined, true);
   await add(
     page,
@@ -130,7 +128,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
     { label: "Anlagenteil", name: "Wärmeerzeugung" },
     true,
   );
-  await sidebarLink(page, "Anlagenstruktur");
+  await page.goto("/planung?project=" + project.id);
   await projectTab(page, "Gerätezuordnungen");
   await page.getByRole("button", { name: "Zuordnungen für T01 bearbeiten" }).click();
   const mapping = page.getByRole("form", { name: "Gerät zuordnen" });
@@ -140,10 +138,12 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await expect(page.getByRole("listitem").filter({ hasText: "T01" })).toContainText(
     "Temperaturfühler",
   );
-  await sidebarLink(page, "Kataloge & Alarme");
+  await openCatalogKind(page, "device_type");
   await page.getByRole("button", { name: "Temperaturfühler löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
-  await expect(page.getByRole("status")).toContainText(/verwendet/);
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText(/verwendet/);
+  await page.getByRole("dialog").getByRole("button", { name: "Schliessen" }).click();
+  await page.goto("/planung?project=" + project.id);
   await sidebarLink(page, "Objektvorlagen");
   await page.getByRole("button", { name: "Vorlage erfassen" }).click();
   const template = page.getByRole("form", { name: "Objektvorlage bearbeiten" });

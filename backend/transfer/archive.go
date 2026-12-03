@@ -35,7 +35,7 @@ type table struct {
 
 const own = "tenant_id=$1"
 const orderScope = "order_id IN (SELECT id FROM billing_orders WHERE tenant_id=$1)"
-const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1 UNION SELECT actor_id FROM organization_audit WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_batch_receipts WHERE tenant_id=$1)`
+const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_history WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_commands WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1 UNION SELECT actor_id FROM organization_audit WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_batch_receipts WHERE tenant_id=$1)`
 
 var tables = []table{
 	{"tenants", "id=$1", []string{"migration_frozen"}}, {"identities", participants, []string{"email"}}, {"projects", own, nil}, {"memberships", own, nil}, {"project_members", own, nil}, {"phase_grants", own, nil},
@@ -43,7 +43,7 @@ var tables = []table{
 	{"project_streams", own, nil}, {"editor_rows", own, []string{"parent_kind", "bacnet_type", "bacnet_number"}}, {"editor_changes", own, nil}, {"editor_batch_receipts", own, nil}, {"customer_starts", own, nil},
 	{"billing_orders", own, []string{"buyer_hash"}}, {"company_subscriptions", own, nil}, {"edit_seats", own, nil}, {"billing_invoices", orderScope, nil}, {"billing_events", orderScope, nil},
 	{"fixture_subscriptions", orderScope, nil}, {"fixture_invoices", orderScope, nil}, {"fixture_commands", orderScope, nil},
-	{"planning_catalog", own, nil}, {"facility_nodes", own, nil}, {"facility_links", own, nil}, {"device_assignments", own, nil}, {"device_project_overrides", own, nil}, {"editor_invalidations", own, nil}, {"planning_history", own, nil},
+	{"planning_catalog", own, nil}, {"catalog_history", own, nil}, {"catalog_commands", own, nil}, {"facility_nodes", own, nil}, {"facility_links", own, nil}, {"device_assignments", own, nil}, {"device_project_overrides", own, nil}, {"editor_invalidations", own, nil}, {"planning_history", own, nil},
 	{"project_templates", own, nil}, {"template_versions", own, nil}, {"template_origins", own, nil}, {"planning_commands", own, nil}, {"project_jobs", own, []string{"session_hash"}},
 	{"job_notifications", "job_id IN (SELECT id FROM project_jobs WHERE tenant_id=$1)", nil}, {"copied_devices", own, nil},
 }

@@ -1,14 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { sidebarLink } from "./navigation";
+import { createCatalogEntry } from "./navigation";
 
-async function createForm(page: Page, kind: string, name: string) {
-  await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
-  const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
-  await form.getByRole("combobox", { name: "Art", exact: true }).selectOption(kind);
-  await form.getByLabel("Name", { exact: true }).fill(name);
-  return form;
-}
+const createForm = createCatalogEntry;
 test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet-Entwurf", async ({
   page,
 }, info) => {
@@ -18,7 +12,6 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   await page.goto("/");
   const workspace = await signIn(page, "catalog-" + info.project.name + "@example.test", password);
   const project = workspace.projectId;
-  await sidebarLink(page, "Kataloge & Alarme");
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function save() {
     await form.getByRole("button", { name: "Speichern" }).click();

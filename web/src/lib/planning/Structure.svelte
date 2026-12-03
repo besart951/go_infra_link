@@ -2,36 +2,29 @@
   import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import CatalogFields from "./CatalogFields.svelte";
-  import {draftMetadata,catalogSummary,type CatalogMetadata} from "./catalog";
   import FacilityFields from "./FacilityFields.svelte";
   import Building2 from "@lucide/svelte/icons/building-2";
   import Network from "@lucide/svelte/icons/network";
   import PanelsTopLeft from "@lucide/svelte/icons/panels-top-left";
   import Search from "@lucide/svelte/icons/search";
   import Server from "@lucide/svelte/icons/server";
-  import { nodeLabels, entryLabels, type PlanningSession, type Facility, type Entry, type EntryKind, type NodeKind, type StructureDetails } from "./session.svelte";
-  let {session, catalog = false}: {session:PlanningSession;catalog?:boolean}=$props();
-  type Item = Facility | Entry;
-  const parents:Partial<Record<NodeKind|EntryKind,NodeKind|EntryKind>>={cabinet:"building",controller:"cabinet",system:"controller",device_type:"system_part"};
-  let items=$derived<Item[]>(catalog?session.data.catalog:session.data.nodes);
-  let labels=$derived<Record<string,string>>(catalog?entryLabels:nodeLabels);
-  let writable=$derived(session.canWrite && (!catalog || session.data.canManageCatalog));
-  let prefix=$derived(catalog?"catalog":"node");
+  import { nodeLabels, type PlanningSession, type Facility, type NodeKind, type StructureDetails } from "./session.svelte";
+  let {session}: {session:PlanningSession}=$props();
+  type Item = Facility;
+  const parents:Partial<Record<NodeKind,NodeKind>>={cabinet:"building",controller:"cabinet",system:"controller"};
+  let items=$derived<Item[]>(session.data.nodes);
+  const labels: Record<string,string> = nodeLabels;
+  let writable=$derived(session.canWrite);
+  const prefix="node";
   let editing=$state(false);
   let deleting=$state<Item|null>(null);
   let saved=$state<Item|null>(null);
-  let kind=$state<NodeKind|EntryKind>("building");
+  let kind=$state<NodeKind>("building");
   let parent=$state("");
   let name=$state("");
   let address=$state("");
-  let notification=$state("");
-  let metadata=$state<CatalogMetadata>({});
   let details = $state<StructureDetails>({});
   let systemType = $state("");
-  let code = $state("");
-  let numberMin = $state<number>();
-  let numberMax = $state<number>();
   let requiredParent=$derived(parents[kind]);
   let candidates=$derived(items.filter((entry)=>entry.kind===requiredParent));
   let parentNames=$derived(new Map(items.map((item)=>[item.id,item.name])));
@@ -67,7 +60,7 @@
   const searchMatches = $derived(new Set(items.filter((item) => !query ||
     [item.name, labels[item.kind], parentNames.get(item.parentId),
       "address" in item ? [item.address, item.details?.number, item.details?.code, item.details?.gaDevice,
-        item.details?.documentName, catalogById.get(item.systemTypeId)?.name].join(" ") : item.code]
+        item.details?.documentName, catalogById.get(item.systemTypeId)?.name].join(" ") : ""]
       .some((text) => text?.toLocaleLowerCase("de-CH").includes(query))
   ).map((item) => item.id)));
   const shown = $derived.by(() => {
@@ -107,18 +100,13 @@
   async function edit(item: Item | null, context?: Facility) {
     const child = context && context.kind !== "system" ? nextKind[context.kind] : undefined;
     saved = item;
-    kind = item?.kind ?? child ?? (catalog ? "system_part" : "building");
+    kind = item?.kind ?? child ?? "building";
     name = item?.name ?? "";
     parent = item?.parentId ?? context?.id ?? "";
     address = item && "address" in item ? item.address : "";
     details = item && "address" in item ? { ...item.details } : {};
     if (kind === "building" && !details.buildingGroup) details.buildingGroup = 1;
     systemType = item && "address" in item ? item.systemTypeId : "";
-    metadata = catalog ? draftMetadata(kind as EntryKind, item && "notificationId" in item ? item : undefined) : {};
-    notification = item && "notificationId" in item ? item.notificationId : "";
-    code = item && "notificationId" in item ? item.code : "";
-    numberMin = item && "notificationId" in item ? item.numberMin || undefined : undefined;
-    numberMax = item && "notificationId" in item ? item.numberMax || undefined : undefined;
     session.invalidField = "";
     deleting = null;
     editing = true;
@@ -127,9 +115,7 @@
   }
   function selectKind(event: Event & {currentTarget: HTMLSelectElement}) {
     kind = event.currentTarget.value as typeof kind;
-    metadata = catalog ? draftMetadata(kind as EntryKind) : {};
     parent = "";
-    notification = "";
     address = "";
     systemType = "";
     details = kind === "building" ? {buildingGroup: 1} : {};
@@ -144,27 +130,22 @@
       kind,
       name: name.trim(),
       parentId: requiredParent ? parent : "",
-      ...(catalog ? {
-        metadata,
-        notificationId: kind === "alarm_definition" ? notification : "",
-        ...(kind === "system_type" ? {code, numberMin, numberMax} : {}),
-      } : {address: kind === "controller" ? address.trim() : "", details, systemTypeId: systemType}),
+      address: kind === "controller" ? address.trim() : "", details, systemTypeId: systemType,
     });
     if (result) {
       editing = false;
       saved = null;
-      if (!catalog) await goto(structureLink(result.id), {noScroll: true});
-      else { await tick(); document.getElementById(prefix + "-add")?.focus(); }
+      await goto(structureLink(result.id), {noScroll: true});
     } else if (session.invalidField) {
       await tick();
-      document.getElementById((catalog ? "catalog-" : "structure-") + session.invalidField)?.focus();
+      document.getElementById("structure-" + session.invalidField)?.focus();
     }
   }
   async function remove() {
     if (!deleting) return;
     const result=await session.change({action:prefix+".delete",id:deleting.id,expectedRevision:deleting.revision});
     if (result) {
-      if (!catalog && deleting.id === selected?.id) {
+      if (deleting.id === selected?.id) {
         await goto(deleting.parentId ? structureLink(deleting.parentId) : "/planung?project=" + encodeURIComponent(session.id), {noScroll: true});
       }
       deleting = null;
@@ -182,13 +163,13 @@
 </script>
 <section class="planning-panel" aria-labelledby={prefix+"-title"}>
   <div class="structure-heading">
-    <h2 id={prefix+"-title"}>{catalog?"Katalog und Alarme":"Gebäude und Anlagen"}</h2>
+    <h2 id={prefix+"-title"}>Gebäude und Anlagen</h2>
     {#if writable}
-      <button id={prefix+"-add"} type="button" disabled={session.busy} onclick={()=>edit(null)}>{catalog?"Katalogeintrag erstellen":"Strukturelement erstellen"}</button>
+      <button id={prefix+"-add"} type="button" disabled={session.busy} onclick={()=>edit(null)}>Strukturelement erstellen</button>
     {/if}
   </div>
   {#if items.length}
-    <label class="infra-visually-hidden" for={prefix+"-search"}>{catalog ? "Katalog durchsuchen" : "Anlagenstruktur durchsuchen"}</label>
+    <label class="infra-visually-hidden" for={prefix+"-search"}>Anlagenstruktur durchsuchen</label>
     <div class="infra-search structure-search">
       <Search size={16} aria-hidden="true" />
       <input id={prefix+"-search"} type="search" placeholder="Suchen …" bind:value={search} />
@@ -214,9 +195,6 @@
                   {#if facility?.details?.code} · <span class="technical">{facility.details.code}-{facility.details.buildingGroup}</span>{/if}
                   {#if facility?.details?.gaDevice} · <span class="technical">{deviceName(facility)}</span>{/if}
                   {#if facility && childCount} · {childCount === 1 ? "1 Unterelement" : childCount + " Unterelemente"}{/if}
-                  {#if "notificationId" in item && catalogSummary(item,session.data.catalog)} · {catalogSummary(item,session.data.catalog)}{/if}
-                  {#if "notificationId" in item && item.notificationId} · {parentNames.get(item.notificationId) ?? "Meldeklasse"}{/if}
-                  {#if "numberMin" in item && item.kind === "system_type"} · {item.code} · {item.numberMin}–{item.numberMax}{/if}
                 </p>
               </div>
             </div>
@@ -235,7 +213,7 @@
       {/each}
     </ul>
   {/snippet}
-  {#if !catalog && selection}
+  {#if selection}
     {#if selected}
       <div class="structure-detail">
         <nav aria-label="Anlagenpfad">
@@ -273,8 +251,8 @@
   {/if}
   {#if shown.size}
     {@render branches("")}
-  {:else}<p>{query ? "Keine passenden Einträge." : catalog ? "Der Katalog enthält noch keine Einträge." : "Das Projekt enthält noch keine Gebäude oder Anlagen."}</p>{/if}
-  {#if !catalog}<p><a href={workspaceLink("unassigned")}>Nicht zugeordnete Feldgeräte öffnen</a></p>{/if}
+  {:else}<p>{query ? "Keine passenden Einträge." : "Das Projekt enthält noch keine Gebäude oder Anlagen."}</p>{/if}
+  <p><a href={workspaceLink("unassigned")}>Nicht zugeordnete Feldgeräte öffnen</a></p>
   {#if writable}
     {#if deleting}
       <div class="confirm-delete"><p>«{deleting.name}» endgültig löschen?</p>
@@ -290,37 +268,19 @@
         <label for={prefix+"-name"}>Name</label><input id={prefix+"-name"} name="name" required maxlength="160" bind:value={name} disabled={session.busy}/>
         {#if requiredParent}
           <label for={prefix+"-parent"}>{labels[requiredParent]}</label>
-          <select id={prefix+"-parent"} name="parent" bind:value={parent} required={!catalog} disabled={session.busy}>
-            <option value="">{catalog?"Ohne Zuordnung":"Bitte auswählen"}</option>
+          <select id={prefix+"-parent"} name="parent" bind:value={parent} required disabled={session.busy}>
+            <option value="">Bitte auswählen</option>
             {#each candidates as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
           </select>
         {/if}
-        {#if !catalog}
-          <FacilityFields kind={kind as NodeKind} bind:details bind:address bind:systemType catalog={session.data.catalog}
-            nodes={session.data.nodes} {parent} id={saved?.id} busy={session.busy} invalidField={session.invalidField} />
-        {:else if kind === "system_type"}
-          <label for="catalog-code">Typcode</label><input id="catalog-code" name="code" bind:value={code} required maxlength="24" pattern={"[A-Za-z0-9_\\-]{1,24}"} disabled={session.busy} aria-invalid={session.invalidField === "code" || undefined} />
-          <label for="catalog-numberMin">Erste Nummer</label><input id="catalog-numberMin" name="numberMin" type="number" min="1" max="2147483647" bind:value={numberMin} required disabled={session.busy} aria-invalid={session.invalidField === "numberMin" || undefined} />
-          <label for="catalog-numberMax">Letzte Nummer</label><input id="catalog-numberMax" name="numberMax" type="number" min={numberMin ?? 1} max="2147483647" bind:value={numberMax} required disabled={session.busy} aria-invalid={session.invalidField === "numberMax" || undefined} />
-          {#if session.invalidField === "numberMax"}<p>Der Bereich muss alle bereits verwendeten Nummern enthalten.</p>{/if}
-          {#if session.invalidField === "code"}<p>Verwenden Sie einen freien Typcode.</p>{/if}
-        {/if}
-        {#if catalog}
-          <fieldset class="catalog-details" disabled={session.busy}><CatalogFields kind={kind as EntryKind} bind:metadata entries={session.data.catalog} invalidField={session.invalidField} /></fieldset>
-        {/if}
-        {#if kind==="alarm_definition"}
-          <label for="entry-notification">Meldeklasse</label>
-          <select id="entry-notification" name="notification" bind:value={notification} disabled={session.busy}>
-            <option value="">Ohne Zuordnung</option>
-            {#each session.data.catalog.filter((entry)=>entry.kind==="notification_class") as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
-          </select>
-        {/if}
+        <FacilityFields {kind} bind:details bind:address bind:systemType catalog={session.data.catalog}
+          nodes={session.data.nodes} {parent} id={saved?.id} busy={session.busy} invalidField={session.invalidField} />
         <div class="planning-actions"><button type="submit" disabled={session.busy}>Speichern</button><button class="secondary" type="button" disabled={session.busy} onclick={()=>editing=false}>Abbrechen</button></div>
       </form>
     {/if}
-  {:else}<p>{catalog?"Sie können diesen Katalog lesen.":"Die Projektstruktur ist schreibgeschützt."}</p>{/if}
+  {:else}<p>Die Projektstruktur ist schreibgeschützt.</p>{/if}
 </section>
-{#if !catalog && session.canWrite}
+{#if session.canWrite}
   {#if options.length && session.data.nodes.length}
     <details class="planning-panel"><summary>Projektverknüpfung verwalten</summary>
       <form method="post" class="planning-form" aria-label="Projektverknüpfung" onsubmit={link}>
@@ -346,8 +306,6 @@
   .network-detail h4 { margin: 0 0 .35rem; font-size: .875rem; }
   .network-detail dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .5rem 1rem; margin: 0; padding: .5rem 0; }
   .network-detail dd { margin: .15rem 0 0; font-variant-numeric: tabular-nums; }
-  .catalog-details {display:grid;gap:.35rem;border:0;margin:0;padding:0;min-width:0}
-  .catalog-details:empty {display:none}
   .structure-heading, .structure-label {
     display: flex;
     align-items: center;

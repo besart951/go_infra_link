@@ -86,6 +86,7 @@ type Change struct {
 	NumberMin    int               `json:"numberMin,omitempty"`
 	NumberMax    int               `json:"numberMax,omitempty"`
 	Metadata     *alarms.Metadata  `json:"metadata,omitempty"`
+	Entry        string            `json:"entryId,omitempty"`
 }
 type Result struct {
 	ID       string `json:"id"`
@@ -170,6 +171,10 @@ func lockStructure(ctx context.Context, tx pgx.Tx, tenant string) error {
 	return err
 }
 func history(ctx context.Context, tx pgx.Tx, a access.Actor, id, kind, action string, revision int64, before, after any) error {
+	if kind == "catalog" {
+		_, err := tx.Exec(ctx, "INSERT INTO catalog_history(tenant_id,actor_id,entity_id,operation,revision,before_state,after_state) VALUES($1,$2,$3,$4,$5,$6,$7)", a.Tenant, a.Person, id, action, revision, before, after)
+		return err
+	}
 	_, err := tx.Exec(ctx, "INSERT INTO planning_history(tenant_id,project_id,actor_id,entity_id,kind,operation,revision,before_state,after_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", a.Tenant, a.Project, a.Person, id, kind, action, revision, before, after)
 	return err
 }
@@ -232,6 +237,9 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 		out, err = nodeChange(ctx, tx, token, a, c)
 	case "catalog.create", "catalog.update", "catalog.delete":
 		out, err = catalogChange(ctx, tx, a, c)
+		if err == nil {
+			err = invalidateCompanyEditors(ctx, tx, a.Tenant)
+		}
 	case "device.assign":
 		out, err = assign(ctx, tx, a, c)
 	default:

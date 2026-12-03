@@ -19,3 +19,33 @@ export async function sidebarLink(page: Page, name: string) {
     await page.getByRole("button", { name: "Navigation umschalten" }).click();
   await target.click();
 }
+
+const catalogKinds: Record<string, [string, string]> = {
+  system_type: ["kataloge", "Anlagentyp"],
+  system_part: ["kataloge", "Anlagenteil"],
+  device_type: ["kataloge", "Apparat"],
+  state_text: ["kataloge", "Zustandstext"],
+  unit: ["kataloge", "Einheit"],
+  alarm_type: ["alarme", "Alarmtyp"],
+  alarm_definition: ["alarme", "Alarmdefinition"],
+  alarm_field: ["alarme", "Alarmfeld"],
+  notification_class: ["alarme", "Meldeklasse"],
+};
+
+/** Opens the master data tab of a catalogue kind. */
+export async function openCatalogKind(page: Page, kind: string) {
+  const [area] = catalogKinds[kind];
+  await page.goto("/stammdaten/" + area + "?tab=" + kind);
+  await expect(page.getByRole("status").filter({ hasText: "geladen" })).toHaveCount(0);
+}
+
+/** Opens the creation sheet of a catalogue kind and enters the name. */
+export async function createCatalogEntry(page: Page, kind: string, name: string) {
+  await openCatalogKind(page, kind);
+  await page
+    .getByRole("button", { name: catalogKinds[kind][1] + " erstellen", exact: true })
+    .click();
+  const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
+  await form.getByLabel("Name", { exact: true }).fill(name);
+  return form;
+}
