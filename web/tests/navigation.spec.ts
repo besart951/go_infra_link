@@ -23,6 +23,7 @@ test("führt Projektbereiche in einer Reiterleiste und die Seitenleiste in feste
     "Beteiligte",
     "Excel",
     "Historie",
+    "Einstellungen",
   ]);
   await expect(tabs.getByRole("link", { name: "Feldgeräte" })).toHaveAttribute(
     "aria-current",

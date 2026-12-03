@@ -235,7 +235,7 @@
       {:else if needsTenant}
         <section class="workspace-panel"><p>Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten.</p></section>
       {:else}
-        <ProjectsView projects={workspace.projects} />
+        <ProjectsView {workspace} />
       {/if}
       <p role="status">{message}</p>
     </WorkspaceShell>

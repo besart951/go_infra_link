@@ -6,6 +6,7 @@ export const projectSections = {
   participants: "Beteiligte",
   excel: "Excel",
   history: "Historie",
+  settings: "Einstellungen",
 } as const;
 
 export type ProjectSection = keyof typeof projectSections;
@@ -26,6 +27,8 @@ export function projectHref(projectId: string, section: ProjectSection): string 
       return "/auftraege?" + project;
     case "history":
       return "/planung?" + project + "&bereich=history";
+    case "settings":
+      return "/planung?" + project + "&bereich=settings";
   }
 }
 
@@ -34,6 +37,7 @@ export const planningAreas = {
   structure: "structure",
   templates: "templates",
   history: "history",
+  settings: "settings",
 } as const satisfies Record<string, ProjectSection>;
 
 export type PlanningArea = keyof typeof planningAreas;
