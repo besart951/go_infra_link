@@ -11,7 +11,10 @@ export function placeOf(person: PresencePerson) {
   return "Feldgeräte";
 }
 
-/** Marks this tab as present for 20 seconds and returns who is in the project. */
+/** Name of the window event that announces changes made elsewhere in the project. */
+export const projectChanged = "infralink:project-changed";
+
+/** Marks this tab as present for 20 seconds and returns who is in the project and the stream cursor. */
 export async function beat(projectId: string, section: ProjectSection, signal: AbortSignal) {
   const response = await fetch(
     "/api/projects/" + encodeURIComponent(projectId) + "/presence/beat",
@@ -24,5 +27,5 @@ export async function beat(projectId: string, section: ProjectSection, signal: A
     },
   );
   if (!response.ok) throw new Error("presence_unavailable");
-  return ((await response.json()) as { people: PresencePerson[] }).people;
+  return (await response.json()) as { people: PresencePerson[]; cursor: number };
 }

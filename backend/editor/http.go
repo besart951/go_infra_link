@@ -27,7 +27,7 @@ func failure(w http.ResponseWriter, err error) {
 	case errors.As(err, &alarmField):
 		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": "alarm", "alarmFieldId": alarmField.ID, "rowId": batch.ID})
 	case errors.As(err, &invalid):
-		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field, "rowId": batch.ID})
+		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field, "reason": invalid.Reason, "rowId": batch.ID})
 	case errors.Is(err, ErrOperation):
 		auth.JSON(w, 409, map[string]string{"code": "operation_reused"})
 	default:
@@ -116,12 +116,12 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 			failure(w, err)
 			return
 		}
-		people, err := s.Beat(r.Context(), identity.Session(r), r.PathValue("id"), in.Section)
+		people, cursor, err := s.Beat(r.Context(), identity.Session(r), r.PathValue("id"), in.Section)
 		if err != nil {
 			failure(w, err)
 			return
 		}
-		auth.JSON(w, 200, map[string]any{"people": people})
+		auth.JSON(w, 200, map[string]any{"people": people, "cursor": cursor})
 	}))
 	mux.HandleFunc("GET /api/projects/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		s.events(w, r, identity.Session(r), r.PathValue("id"))

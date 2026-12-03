@@ -18,7 +18,8 @@
   import X from "@lucide/svelte/icons/x";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Users from "@lucide/svelte/icons/users";
-  import { logout, WorkspaceError, type Workspace } from "./api";
+  import { logout, sessionChannel, WorkspaceError, type Workspace } from "./api";
+  import { clearEditorDraftStorage } from "$lib/editor/draft-storage";
   import NotificationBell from "$lib/notices/NotificationBell.svelte";
   import type { PlanningArea } from "./navigation";
   import "./shell.css";
@@ -81,6 +82,17 @@
       signingOut = false;
     }
   }
+  // A sign-out in another tab ends this tab's session as well.
+  $effect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(sessionChannel);
+    channel.onmessage = (event) => {
+      if (event.data !== "logout") return;
+      clearEditorDraftStorage();
+      location.assign("/");
+    };
+    return () => channel.close();
+  });
 </script>
 
 {#snippet account()}

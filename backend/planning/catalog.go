@@ -71,6 +71,14 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	if !textOK(c.Name) {
 		return out, access.ErrInput
 	}
+	// Names are unique per kind regardless of case ("Pumpe" and "pumpe" are the same entry).
+	var sameName bool
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind=$2 AND lower(name)=lower($3) AND id::text<>$4)", a.Tenant, c.Kind, c.Name, old.ID).Scan(&sameName); err != nil {
+		return out, err
+	}
+	if sameName {
+		return out, invalidBecause("name", "duplicate")
+	}
 	coded := c.Kind == "system_type" || c.Kind == "system_part" || c.Kind == "device_type"
 	if (!coded && c.Code != "") || (c.Kind != "system_type" && (c.NumberMin != 0 || c.NumberMax != 0)) {
 		return out, invalidStructure("code")
@@ -131,7 +139,16 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 			return out, err
 		}
 		if used {
-			return out, invalidStructure("code")
+			return out, invalidBecause("code", "duplicate")
+		}
+		// Number ranges of system types must not overlap, or numbers become ambiguous.
+		var overlap bool
+		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind='system_type' AND id::text<>$2 AND number_min<=$4 AND number_max>=$3)", a.Tenant, old.ID, c.NumberMin, c.NumberMax).Scan(&overlap)
+		if err != nil {
+			return out, err
+		}
+		if overlap {
+			return out, invalidBecause("numberMin", "overlap")
 		}
 		if old.ID != "" {
 			err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2 AND (details->>'number')::int NOT BETWEEN $3 AND $4)", a.Tenant, old.ID, c.NumberMin, c.NumberMax).Scan(&used)
@@ -139,7 +156,7 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 				return out, err
 			}
 			if used {
-				return out, invalidStructure("numberMax")
+				return out, invalidBecause("numberMax", "in_use")
 			}
 		}
 	case "alarm_definition":

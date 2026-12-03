@@ -12,7 +12,10 @@
   let changed = $derived(row.revision > 0 && session.has(row, field));
   let current = $derived(row.values[field] ?? "");
   let conflictingValue = $derived(changed && session.conflicts(row) && current !== value);
-  let error = $derived(session.error?.rowId === row.id && session.error.field === field ? session.error.message : "");
+  let resolvable = $derived(conflictingValue && session.fieldConflict(row, field) && !inactive);
+  // A server error wins; otherwise a number already used in the same group is flagged while typing.
+  let clash = $derived(field === "number" && session.has(row, field) ? session.numberClash(row) : "");
+  let error = $derived(session.error?.rowId === row.id && session.error.field === field ? session.error.message : clash ? `Die Nummer ist bereits bei ${clash} vergeben.` : "");
   let group = $derived(catalogueFields[field]);
   let options = $derived.by((): { id: string; name: string }[] | undefined => {
     if (field === "softwareType") return objectTypes.map((id) => ({ id, name: id }));
@@ -91,7 +94,17 @@
 {:else}
   <span>{visibleValue || "–"}</span>
 {/if}
-{#if conflictingValue}<p class="cell-note">Serverstand · {current || "–"}</p>{/if}
+{#if conflictingValue}
+  <div class="cell-note">
+    <p>Serverstand · {current || "–"}</p>
+    {#if resolvable}
+      <span class="cell-resolve">
+        <button class="secondary" type="button" aria-label={label + ": Serverstand übernehmen"} onclick={() => session.resolveField(row, field, "server")}>Server</button>
+        <button class="secondary" type="button" aria-label={label + ": Meinen Wert behalten"} onclick={() => session.resolveField(row, field, "local")}>Meiner</button>
+      </span>
+    {/if}
+  </div>
+{/if}
 {#if error}<p class="cell-note" id={fieldId + "-error"}>{error}</p>{/if}
 {#if changed && !inactive}
   <button class="secondary editor-cell-reset" type="button" aria-label={label + " zurücksetzen"} onclick={reset}>Zurücksetzen</button>

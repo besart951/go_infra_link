@@ -99,7 +99,7 @@ func valid(kind, field, value string) bool {
 
 func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, field, value string) error {
 	if !valid(row.Kind, field, value) {
-		return Invalid{field}
+		return Invalid{Field: field}
 	}
 	if field == "systemPartId" && value != row.Values[field] && row.Values["apparatId"] != "" {
 		var parent string
@@ -109,7 +109,7 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 			return err
 		}
 		if parent != "" && parent != value {
-			return Invalid{"apparatId"}
+			return Invalid{Field: "apparatId"}
 		}
 	}
 	if value == "" {
@@ -120,18 +120,18 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 		err := tx.QueryRow(ctx, "SELECT coalesce(parent_id::text,'') FROM planning_catalog WHERE tenant_id=$1 AND id::text=$2 AND kind=$3 FOR SHARE",
 			a.Tenant, value, kind).Scan(&parent)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Invalid{field}
+			return Invalid{Field: field}
 		}
 		if err != nil {
 			return err
 		}
 		if field == "apparatId" && parent != "" && parent != row.Values["systemPartId"] {
-			return Invalid{field}
+			return Invalid{Field: field}
 		}
 	}
 	if field == "softwareReferenceId" {
 		if value == row.ID {
-			return Invalid{field}
+			return Invalid{Field: field}
 		}
 		storage, err := StorageProject(ctx, tx, a.Tenant, a.Project, row.ParentID)
 		if err != nil {
@@ -141,7 +141,7 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 		err = tx.QueryRow(ctx, "SELECT id::text FROM editor_rows WHERE tenant_id=$1 AND project_id=$2 AND id::text=$3 AND parent_id::text=$4 AND kind='bacnet' FOR SHARE",
 			a.Tenant, storage, value, row.ParentID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Invalid{field}
+			return Invalid{Field: field}
 		}
 		if err != nil {
 			return err
@@ -159,7 +159,7 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 func ValidValues(kind string, values map[string]string) error {
 	for field, value := range values {
 		if !valid(kind, field, value) {
-			return Invalid{field}
+			return Invalid{Field: field}
 		}
 	}
 	return nil

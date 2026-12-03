@@ -153,6 +153,8 @@
   }
   onMount(()=>{
     life=new AbortController();started=true;projectId=new URLSearchParams(location.search).get("project")??"";
+    // "Kopieren" in the structure opens this page with the cabinet already chosen.
+    source=new URLSearchParams(location.search).get("kopieren")??"";
     if(projectId) {
       const section = window.location.hash === "#mitteilungen";
       void refresh().then(async () => {

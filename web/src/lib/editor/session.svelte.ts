@@ -1,4 +1,5 @@
 import type { PresencePerson } from "$lib/workspace/presence";
+import { invalidMessage, plainText } from "$lib/validation";
 import { editorDraftGeneration, readEditorDraft, writeEditorDraft } from "./draft-storage";
 import type { Planning, Template } from "$lib/planning/session.svelte";
 import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
@@ -604,6 +605,7 @@ export class ProjectSession {
 
   stage(row: EditorRow, field: Field, value: string) {
     if (!this.canWrite || this.locked) return;
+    if (field === "fixedText") value = plainText(value);
     const changes: Values = { [field]: value };
     if (field === "systemPartId" && this.value(row, "apparatId")) {
       const entry = this.planning.catalog.find((item) => item.id === this.value(row, "apparatId"));
@@ -675,6 +677,62 @@ export class ProjectSession {
     } else delete next[row.id];
     this.drafts = next;
     if (!next[row.id] && this.serverConflict === row.id) this.serverConflict = "";
+  }
+
+  /** Settles one conflicting field: keep the server value or keep my draft. */
+  resolveField(row: EditorRow, field: Field, keep: "server" | "local") {
+    const draft = this.drafts[row.id];
+    const latest = this.rows.find((item) => item.id === row.id);
+    if (!draft || !latest || !draft.base.values || this.locked) return;
+    if (keep === "server") {
+      this.reset(row, field);
+      if (this.drafts[row.id] && !this.conflicts(row)) this.rebase(row);
+      return;
+    }
+    const base = { ...draft.base, values: { ...draft.base.values, [field]: latest.values[field] } };
+    const next = { ...draft, base };
+    this.drafts = { ...this.drafts, [row.id]: next };
+    // Once no field conflicts any more, the draft builds on the latest revision.
+    const stillConflicting = Object.keys(next.values).some(
+      (key) =>
+        latest.values[key as Field] !== base.values[key as Field] &&
+        latest.values[key as Field] !== next.values[key as Field],
+    );
+    if (!stillConflicting) this.rebase(row);
+  }
+
+  /** Another device of the same system, part and apparat already uses this number (saved or drafted). */
+  numberClash(row: EditorRow) {
+    if (row.kind !== "device") return "";
+    const number = Number(this.value(row, "number"));
+    const system = this.systemOf(row)?.id;
+    const part = this.value(row, "systemPartId");
+    const apparat = this.value(row, "apparatId");
+    if (!number || !system || !part || !apparat) return "";
+    const same = (other: EditorRow) =>
+      other.id !== row.id &&
+      other.kind === "device" &&
+      Number(this.value(other, "number")) === number &&
+      this.value(other, "systemPartId") === part &&
+      this.value(other, "apparatId") === apparat &&
+      this.systemOf(other)?.id === system;
+    const clash = this.rows.find(same);
+    if (clash) return this.designation(clash) || this.value(clash, "name") || "einem anderen Gerät";
+    return this.draftNumbers(system, part, apparat, [row.id]).has(number) && row.revision > 0
+      ? "einem neuen Gerät"
+      : "";
+  }
+
+  /** True when this field of my draft differs from both its base and the server. */
+  fieldConflict(row: EditorRow, field: Field) {
+    const draft = this.drafts[row.id];
+    const latest = this.rows.find((item) => item.id === row.id);
+    if (!draft || !latest || !draft.base.values || !(field in draft.values)) return false;
+    return (
+      latest.revision !== draft.base.revision &&
+      latest.values[field] !== draft.base.values[field] &&
+      latest.values[field] !== draft.values[field]
+    );
   }
 
   rebase(row: EditorRow) {
@@ -984,8 +1042,10 @@ export class ProjectSession {
           this.serverConflict = body.row.id;
           this.message = "Der Serverstand hat sich geändert. Prüfen Sie den Konflikt.";
         } else if (response.status === 422) {
-          const message =
-            "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.";
+          const message = invalidMessage(
+            body.reason,
+            "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.",
+          );
           this.error = {
             rowId: body.rowId ?? "",
             field: body.field ?? "",

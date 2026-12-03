@@ -1,3 +1,4 @@
+import { invalidMessage } from "$lib/validation";
 import { readWorkspace, WorkspaceError, type Workspace } from "$lib/workspace/api";
 import type { Entry, EntryKind, Result } from "$lib/planning/session.svelte";
 
@@ -18,6 +19,7 @@ class CatalogError extends Error {
     readonly code: string,
     readonly count: number,
     readonly field?: string,
+    readonly reason?: string,
   ) {
     super("catalog_request_failed");
   }
@@ -48,7 +50,7 @@ export class CatalogSession {
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new CatalogError(response.status, body.code, body.count, body.field);
+      throw new CatalogError(response.status, body.code, body.count, body.field, body.reason);
     }
     return response.json();
   }
@@ -114,7 +116,7 @@ export class CatalogSession {
         this.message = "Für diese Änderung fehlt die Berechtigung.";
         await this.load();
       } else if (error.code === "invalid_value" && error.field) {
-        this.message = "Prüfen Sie das markierte Feld.";
+        this.message = invalidMessage(error.reason, "Prüfen Sie das markierte Feld.");
       } else if (error.status === 422 || error.status === 400) {
         this.message = "Die Änderung ist ungültig. Prüfen Sie Name und Zuordnungen.";
       } else this.message = "Die Änderung konnte nicht bestätigt werden.";

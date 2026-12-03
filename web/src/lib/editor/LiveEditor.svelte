@@ -115,7 +115,10 @@
   });
 </script>
 
-<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} onpagehide={() => session.persist()} />
+<svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} onpagehide={() => session.persist()}
+  onpageshow={(event) => { if (event.persisted) void session.connect(); }}
+  onbeforeunload={(event) => { if (session.count > 0 && !session.locked) event.preventDefault(); }} />
+<svelte:document onvisibilitychange={() => { if (!document.hidden && session.status === "offline") void session.connect(); }} />
 
 <section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title"
   onfocusin={(event) => {

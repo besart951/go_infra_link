@@ -7,9 +7,14 @@
   let { workspace }: { workspace: Workspace } = $props();
   let projects = $derived(workspace.projects);
   let search = $state("");
-  let filtered = $derived(projects.filter((project) =>
-    project.name.toLocaleLowerCase("de-CH").includes(search.trim().toLocaleLowerCase("de-CH")),
-  ));
+  let phase = $state("");
+  let sort = $state<"name" | "phase">("name");
+  let phases = $derived([...new Set(projects.map((project) => project.phase).filter(Boolean))].sort((a, b) => a!.localeCompare(b!, "de")) as string[]);
+  let filtered = $derived(projects
+    .filter((project) =>
+      (!phase || project.phase === phase) &&
+      project.name.toLocaleLowerCase("de-CH").includes(search.trim().toLocaleLowerCase("de-CH")))
+    .toSorted((a, b) => (sort === "phase" ? (a.phase ?? "").localeCompare(b.phase ?? "", "de") : 0) || a.name.localeCompare(b.name, "de")));
 </script>
 
 <section class="workspace-panel infra-project-list" aria-label="Projektliste">
@@ -19,15 +24,26 @@
       <Search size={16} aria-hidden="true" />
       <input type="search" id="project-search" placeholder="Suchen …" bind:value={search} />
     </div>
+    {#if phases.length}
+      <label class="infra-visually-hidden" for="project-phase">Nach Phase filtern</label>
+      <select id="project-phase" class="infra-project-filter" bind:value={phase}>
+        <option value="">Alle Phasen</option>
+        {#each phases as item (item)}<option value={item}>{item}</option>{/each}
+      </select>
+    {/if}
     <ProjectCreate {workspace} />
   </div>
   {#if filtered.length}
     <table>
-      <thead><tr><th scope="col">Name</th><th scope="col">Rolle</th><th scope="col">Zugriff</th></tr></thead>
+      <thead><tr>
+        <th scope="col" aria-sort={sort === "name" ? "ascending" : undefined}><button type="button" class="infra-sort" onclick={() => (sort = "name")}>Name</button></th>
+        <th scope="col" aria-sort={sort === "phase" ? "ascending" : undefined}><button type="button" class="infra-sort" onclick={() => (sort = "phase")}>Phase</button></th>
+        <th scope="col">Rolle</th><th scope="col">Zugriff</th></tr></thead>
       <tbody>
         {#each filtered as project (project.id)}
           <tr>
             <th scope="row"><a href={"/workspace?project=" + encodeURIComponent(project.id)} data-sveltekit-reload><FolderOpen size={16} aria-hidden="true"/>{project.name}</a></th>
+            <td>{project.phase || "–"}</td>
             <td>{roleNames[project.role]}</td>
             <td>{project.canWrite ? "Bearbeiten" : "Lesen"}</td>
           </tr>
@@ -43,6 +59,19 @@
 <style>
   .infra-project-list {
     min-width: 0;
+  }
+  .infra-project-filter {
+    max-width: 12rem;
+  }
+  .infra-sort {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
   .infra-project-toolbar {
     display: flex;

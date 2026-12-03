@@ -111,7 +111,7 @@ func (s Store) SaveBatch(ctx context.Context, token, project string, batch Batch
 		if _, err = tx.Exec(ctx, "SET CONSTRAINTS editor_bacnet_address_unique IMMEDIATE"); err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "editor_bacnet_address_unique" {
-				return Invalid{"softwareNumber"}
+				return Invalid{Field: "softwareNumber", Reason: "duplicate"}
 			}
 			return err
 		}
@@ -195,7 +195,7 @@ func saveBatch(ctx context.Context, tx pgx.Tx, token string, a access.Actor, bat
 		if reference := pendingReferences[draft.DraftID]; reference != "" {
 			id := draftIDs[reference]
 			if id == "" {
-				return result, BatchError{draft.DraftID, Invalid{"softwareReferenceId"}}
+				return result, BatchError{draft.DraftID, Invalid{Field: "softwareReferenceId"}}
 			}
 			change, err := SaveTx(ctx, tx, token, a.Project, Edit{RowID: draftIDs[draft.DraftID],
 				Field: "softwareReferenceId", Value: id, ExpectedRevision: 1,
@@ -315,7 +315,7 @@ func deleteBacnet(ctx context.Context, tx pgx.Tx, a access.Actor, draft RowDraft
 		return result, err
 	}
 	if row.Kind != "bacnet" {
-		return result, Invalid{"delete"}
+		return result, Invalid{Field: "delete"}
 	}
 	if row.Revision != draft.ExpectedRevision {
 		return result, Conflict{row}
@@ -327,7 +327,7 @@ func deleteBacnet(ctx context.Context, tx pgx.Tx, a access.Actor, draft RowDraft
 		return result, err
 	}
 	if inUse {
-		return result, Invalid{"softwareReferenceId"}
+		return result, Invalid{Field: "softwareReferenceId"}
 	}
 	before, err := json.Marshal(row.Values)
 	if err != nil {

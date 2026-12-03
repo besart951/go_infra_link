@@ -81,6 +81,11 @@ func (s Store) Template(ctx context.Context, token, project string, c TemplateCo
 				return Result{}, access.ErrInput
 			}
 		})
+		if err != nil {
+			return err
+		}
+		// Other open tabs of the project reload templates on the next cursor.
+		_, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, a.Project)
 		return err
 	})
 	return result, notFound(err)

@@ -272,6 +272,10 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 	default:
 		return out, access.ErrInput
 	}
+	// A rename or assignment changes what other open tabs show.
+	if err == nil && (c.Action == "project.rename" || c.Action == "device.assign") {
+		_, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, a.Project)
+	}
 	return out, err
 }
 

@@ -107,12 +107,14 @@ func present(ctx context.Context, tx pgx.Tx, tenant, project string) ([]Person, 
 }
 
 // Beat keeps a project tab without live stream present for 20 seconds and
-// returns who is in the project.
-func (s Store) Beat(ctx context.Context, token, project, section string) ([]Person, error) {
+// returns who is in the project and the stream cursor, so the tab can reload
+// after changes made elsewhere.
+func (s Store) Beat(ctx context.Context, token, project, section string) ([]Person, int64, error) {
 	if !sections.MatchString(section) {
-		return nil, access.ErrInput
+		return nil, 0, access.ErrInput
 	}
 	var out []Person
+	var cursor int64
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		a, err := access.Scope(ctx, tx, token, project)
 		if err != nil {
@@ -126,10 +128,13 @@ func (s Store) Beat(ctx context.Context, token, project, section string) ([]Pers
 		if _, err = tx.Exec(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at,location) VALUES($1,$2,$3,now()+interval '20 seconds',$4)", a.Tenant, project, key, "tab:"+section); err != nil {
 			return err
 		}
+		if err = tx.QueryRow(ctx, "SELECT cursor FROM project_streams WHERE tenant_id=$1 AND project_id=$2", a.Tenant, project).Scan(&cursor); err != nil {
+			return err
+		}
 		out, err = present(ctx, tx, a.Tenant, project)
 		return err
 	})
-	return out, err
+	return out, cursor, err
 }
 
 var (

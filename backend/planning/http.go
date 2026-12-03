@@ -18,7 +18,7 @@ func fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &conflict) || errors.Is(err, ErrConflict) || errors.Is(err, editor.ErrOperation):
 		auth.JSON(w, 409, map[string]string{"code": "revision_conflict"})
 	case errors.As(err, &invalid):
-		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field})
+		auth.JSON(w, 422, map[string]string{"code": "invalid_value", "field": invalid.Field, "reason": invalid.Reason})
 	default:
 		auth.Failure(w, err)
 	}

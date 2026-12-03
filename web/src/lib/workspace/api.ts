@@ -2,7 +2,7 @@ import { clearEditorDraftStorage } from "$lib/editor/draft-storage";
 
 export type Tenant = { id: string; name: string };
 export type Role = "owner" | "editor" | "reader";
-export type Project = { id: string; name: string; role: Role; canWrite: boolean };
+export type Project = { id: string; name: string; role: Role; canWrite: boolean; phase?: string };
 export type Workspace = {
   tenants: Tenant[];
   tenantId: string;
@@ -58,7 +58,15 @@ export async function logout() {
     if (!(error instanceof WorkspaceError) || error.status !== 401) throw error;
   }
   clearEditorDraftStorage();
+  // Other tabs of this browser drop their drafts and return to sign-in too.
+  try {
+    new BroadcastChannel(sessionChannel).postMessage("logout");
+  } catch {
+    // Without BroadcastChannel the other tabs notice at their next request.
+  }
 }
+
+export const sessionChannel = "infralink.session";
 
 export async function createInvitation(
   projectId: string,

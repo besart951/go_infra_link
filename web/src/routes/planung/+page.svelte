@@ -7,6 +7,7 @@
   import Structure from "$lib/planning/Structure.svelte";
   import Templates from "$lib/planning/Templates.svelte";import History from "$lib/planning/History.svelte";
   import ProjectHeader from "$lib/workspace/ProjectHeader.svelte";
+  import {projectChanged} from "$lib/workspace/presence";
   import ProjectSettings from "$lib/projects/ProjectSettings.svelte";
   import {planningArea, planningAreas, projectHref, projectSections, type PlanningArea} from "$lib/workspace/navigation";
   let tab=$state<PlanningArea>("structure");
@@ -23,13 +24,17 @@
     tab = planningArea(query.get("bereich"));
     if(!project){missing=true;return;}
     session=new PlanningSession(project);void session.load();
+    // Changes from other people arrive with the header's heartbeat cursor.
+    const reload = () => { if (session && !session.busy) void session.load(true); };
+    addEventListener(projectChanged, reload);
+    return () => removeEventListener(projectChanged, reload);
   });
 </script>
 <svelte:head><title>{title} · InfraLink</title></svelte:head>
 <div class="workspace planning">
   <WorkspaceShell area="planning" {title} section={tab} workspace={session?.workspace} projectId={session?.project?.id} projectName={session?.project?.name}>
     {#if session?.project}
-      <ProjectHeader projectId={session.id} name={session.project.name} readOnly={!session.canWrite} active={planningAreas[tab]} />
+      <ProjectHeader projectId={session.id} name={session.project.name} detail={session.project.phase ? "Phase · " + session.project.phase : undefined} readOnly={!session.canWrite} active={planningAreas[tab]} />
     {:else}
       <div class="infra-page-heading"><h1>{title}</h1></div>
     {/if}

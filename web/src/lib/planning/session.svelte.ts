@@ -1,3 +1,4 @@
+import { invalidMessage } from "$lib/validation";
 import { readWorkspace, type Workspace, type Project } from "$lib/workspace/api";
 import type { EditorRow } from "$lib/editor/session.svelte";
 
@@ -103,6 +104,7 @@ class PlanningError extends Error {
     readonly code: string,
     readonly count: number,
     readonly field?: string,
+    readonly reason?: string,
   ) {
     super("planning_request_failed");
   }
@@ -117,7 +119,7 @@ async function request<T>(path: string, payload?: object): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new PlanningError(response.status, body.code, body.count, body.field);
+    throw new PlanningError(response.status, body.code, body.count, body.field, body.reason);
   }
   return response.json();
 }
@@ -144,7 +146,8 @@ export class PlanningSession {
   constructor(readonly id: string) {
     this.path = "/api/projects/" + encodeURIComponent(id);
   }
-  async load() {
+  /** Loads the project; a quiet reload after a remote change keeps the page on a passing network error. */
+  async load(quiet = false) {
     try {
       const [workspace, data, snapshot, history] = await Promise.all([
         readWorkspace(),
@@ -162,10 +165,9 @@ export class PlanningSession {
       this.history = history;
       this.phase = "ready";
     } catch (error) {
-      this.phase =
-        error instanceof PlanningError && [401, 403, 404].includes(error.status)
-          ? "denied"
-          : "error";
+      const denied = error instanceof PlanningError && [401, 403, 404].includes(error.status);
+      if (quiet && !denied) return;
+      this.phase = denied ? "denied" : "error";
       this.project = null;
       this.canWrite = false;
     }
@@ -204,7 +206,7 @@ export class PlanningSession {
           this.message = "Für diese Änderung fehlt die Berechtigung.";
           await this.load();
         } else if (error.code === "invalid_value" && error.field) {
-          this.message = "Prüfen Sie das markierte Feld.";
+          this.message = invalidMessage(error.reason, "Prüfen Sie das markierte Feld.");
         } else if (error.status === 422 || error.status === 400) {
           this.message =
             "Die Änderung ist ungültig. Prüfen Sie Name, übergeordneten Eintrag und Zuordnungen.";

@@ -3,7 +3,7 @@
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import { projectHref, projectSections, type ProjectSection } from "./navigation";
   import PresenceAvatars from "./PresenceAvatars.svelte";
-  import { beat, type PresencePerson } from "./presence";
+  import { beat, projectChanged, type PresencePerson } from "./presence";
 
   let {
     projectId,
@@ -31,11 +31,17 @@
     if (active === "devices") return;
     const life = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cursor = -1;
     const run = async () => {
       clearTimeout(timer);
       if (document.hidden) return;
       try {
-        people = await beat(projectId, active, life.signal);
+        const result = await beat(projectId, active, life.signal);
+        people = result.people;
+        // A higher cursor means someone changed the project; the page reloads its data.
+        if (cursor >= 0 && result.cursor > cursor)
+          dispatchEvent(new CustomEvent(projectChanged, { detail: { projectId } }));
+        cursor = result.cursor;
       } catch {
         if (!life.signal.aborted) people = [];
       }

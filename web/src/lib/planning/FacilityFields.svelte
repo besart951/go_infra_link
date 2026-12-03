@@ -42,6 +42,35 @@
     details.gaDevice?.trim().toUpperCase() || nextGA,
   ].filter(Boolean).join("_"));
 
+  // Advice while typing, before the server confirms: taken values, formats and ranges.
+  const advice = $derived.by((): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const number = details.number?.trim();
+    if (kind === "building" && details.code) {
+      const code = details.code.trim().toUpperCase();
+      if (!/^[A-Z0-9]{4}$/.test(code)) out.code = "Der IWS-Code hat genau vier Buchstaben oder Ziffern.";
+      else if (nodes.some((node) => node.kind === "building" && node.id !== id && node.details?.code === code && node.details?.buildingGroup === details.buildingGroup))
+        out.code = `Der IWS-Code ${code}-${details.buildingGroup} ist bereits vergeben.`;
+    }
+    if (kind === "cabinet" && number && usedNumbers.has(number)) out.number = `Die Nummer ${number} ist in diesem Gebäude bereits vergeben.`;
+    if (kind === "controller") {
+      const ga = details.gaDevice?.trim().toUpperCase();
+      if (ga && !/^[A-Z]{3}$/.test(ga)) out.gaDevice = "Das GA-Gerät hat genau drei Buchstaben, z. B. AAA.";
+      else if (ga && usedGA.has(ga)) out.gaDevice = `Das GA-Gerät ${ga} ist in diesem Schaltschrank bereits vergeben.`;
+      const ip = address.trim();
+      if (ip && nodes.some((node) => node.kind === "controller" && node.id !== id && "address" in node && node.address === ip && (node.details?.vlan ?? "") === (details.vlan ?? "")))
+        out.address = `Die IP-Adresse ${ip} ist im selben VLAN bereits vergeben.`;
+    }
+    if (kind === "system" && number && selectedType) {
+      const value = Number(number);
+      if (!Number.isInteger(value) || value < selectedType.numberMin || value > selectedType.numberMax)
+        out.number = `Die Nummer liegt ausserhalb des Bereichs ${selectedType.numberMin}–${selectedType.numberMax}.`;
+      else if (usedNumbers.has(String(value))) out.number = `Die Systemnummer ${value} ist für diesen Anlagentyp bereits vergeben.`;
+    }
+    return out;
+  });
+  const problem = (field: string) => (invalidField === field ? errors[field] : advice[field]);
+
   function firstNumber(min: number, max: number) {
     for (let value = min; value <= max; value++) {
       if (!usedNumbers.has(String(value))) return String(value);
@@ -55,7 +84,7 @@
     number: "Verwenden Sie eine freie Nummer im angegebenen Bereich.",
     gaDevice: "Verwenden Sie einen freien Code aus drei Buchstaben.",
     address: "Geben Sie eine gültige IPv4-Adresse ein.",
-    subnet: "Geben Sie eine IPv4-Netzmaske ein.",
+    subnet: "Geben Sie eine Netzmaske (255.255.255.0) oder Präfixlänge (24) ein.",
     gateway: "Geben Sie eine gültige IPv4-Adresse ein.",
     vlan: "Geben Sie eine VLAN-ID von 1 bis 4094 ein.",
     systemTypeId: "Wählen Sie einen verfügbaren Anlagentyp.",
@@ -70,8 +99,8 @@
 {/snippet}
 
 {#snippet error(field: string)}
-  {#if invalidField === field}
-    <p class="structure-field-error" id={"structure-error-" + field}>{errors[field]}</p>
+  {#if problem(field)}
+    <p class="structure-field-error" id={"structure-error-" + field}>{problem(field)}</p>
   {/if}
 {/snippet}
 
@@ -85,8 +114,8 @@
 )}
   {@render label(field, title)}
   <input id={"structure-" + field} name={field} bind:value={details[field]} {maxlength}
-    {placeholder} {required} {pattern} disabled={busy} aria-invalid={invalidField === field || undefined}
-    aria-describedby={invalidField === field ? "structure-error-" + field : undefined} />
+    {placeholder} {required} {pattern} disabled={busy} aria-invalid={!!problem(field) || undefined}
+    aria-describedby={problem(field) ? "structure-error-" + field : undefined} />
   {@render error(field)}
 {/snippet}
 
@@ -95,7 +124,7 @@
   {@render label("buildingGroup", "Gebäudegruppe")}
   <input id="structure-buildingGroup" name="buildingGroup" type="number" min="1" max="2147483647"
     bind:value={details.buildingGroup} required disabled={busy}
-    aria-invalid={invalidField === "buildingGroup" || undefined} aria-describedby={invalidField === "buildingGroup" ? "structure-error-buildingGroup" : undefined} />
+    aria-invalid={!!problem("buildingGroup") || undefined} aria-describedby={problem("buildingGroup") ? "structure-error-buildingGroup" : undefined} />
   {@render error("buildingGroup")}
   {@render text("description", "Beschreibung (optional)", 250)}
 {:else if kind === "cabinet"}
@@ -111,7 +140,7 @@
     <legend>Netzwerk</legend>
     {@render label("address", "IP-Adresse (optional)")}
     <input id="structure-address" name="address" bind:value={address} disabled={busy}
-      aria-invalid={invalidField === "address" || undefined} aria-describedby={invalidField === "address" ? "structure-error-address" : undefined} />
+      aria-invalid={!!problem("address") || undefined} aria-describedby={problem("address") ? "structure-error-address" : undefined} />
     {@render error("address")}
     {@render text("subnet", "Subnetzmaske (optional)", 15)}
     {@render text("gateway", "Gateway (optional)", 15)}
@@ -120,7 +149,7 @@
 {:else}
   {@render label("systemTypeId", "Anlagentyp")}
   <select id="structure-systemTypeId" name="systemTypeId" bind:value={systemType} disabled={busy}
-    required aria-invalid={invalidField === "systemTypeId" || undefined} aria-describedby={invalidField === "systemTypeId" ? "structure-error-systemTypeId" : undefined}>
+    required aria-invalid={!!problem("systemTypeId") || undefined} aria-describedby={problem("systemTypeId") ? "structure-error-systemTypeId" : undefined}>
     <option value="">Bitte auswählen</option>
     {#each types as entry (entry.id)}
       <option value={entry.id}>{entry.name} · {entry.numberMin}–{entry.numberMax}</option>

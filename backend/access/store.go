@@ -31,6 +31,8 @@ type Project struct {
 	Name     string `json:"name"`
 	Role     string `json:"role"`
 	CanWrite bool   `json:"canWrite"`
+	// Phase is the name of the project's active phase, empty if none.
+	Phase string `json:"phase"`
 }
 type Workspace struct {
 	Email     string    `json:"email"`
@@ -298,7 +300,10 @@ func (s Store) Workspace(ctx context.Context, token string) (Workspace, error) {
 		if out.TenantID == "" {
 			return nil
 		}
-		rows, err = tx.Query(ctx, "SELECT project_id::text,name,role,can_write FROM project_access WHERE tenant_id=$1 AND person_id=$2 ORDER BY name,project_id", out.TenantID, who)
+		rows, err = tx.Query(ctx, `SELECT a.project_id::text,a.name,a.role,a.can_write,coalesce(ph.name,'')
+   FROM project_access a JOIN projects p ON (p.tenant_id,p.id)=(a.tenant_id,a.project_id)
+   LEFT JOIN organization_phases ph ON (ph.tenant_id,ph.id)=(p.tenant_id,p.phase)
+   WHERE a.tenant_id=$1 AND a.person_id=$2 ORDER BY a.name,a.project_id`, out.TenantID, who)
 		if err != nil {
 			return err
 		}

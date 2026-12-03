@@ -109,14 +109,14 @@ func TestEditsAndDelivery(t *testing.T) {
 		t.Fatal("device location without label")
 	}
 	// A tab heartbeat counts the session without touching its stream location.
-	people, err := s.Beat(ctx, owner, project, "structure")
+	people, _, err := s.Beat(ctx, owner, project, "structure")
 	if err != nil || len(people) != 1 {
 		t.Fatalf("beat: %v %+v", err, people)
 	}
-	if _, err = s.Beat(ctx, owner, project, "../x"); !errors.Is(err, access.ErrInput) {
+	if _, _, err = s.Beat(ctx, owner, project, "../x"); !errors.Is(err, access.ErrInput) {
 		t.Fatal("free-form section accepted")
 	}
-	if _, err = s.Beat(ctx, outsider, project, "structure"); !errors.Is(err, access.ErrDenied) {
+	if _, _, err = s.Beat(ctx, outsider, project, "structure"); !errors.Is(err, access.ErrDenied) {
 		t.Fatal("foreign heartbeat")
 	}
 	if batch, err = s.poll(ctx, owner, project, 99, &connection); err != nil || !batch.Reset {

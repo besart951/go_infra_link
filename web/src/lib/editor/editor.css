@@ -358,3 +358,14 @@
     min-height: 44px;
   }
 }
+.live-editor .cell-resolve {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.live-editor .cell-resolve button {
+  min-height: 1.75rem;
+  margin: 0;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+}
