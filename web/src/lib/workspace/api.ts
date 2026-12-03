@@ -60,13 +60,18 @@ export async function logout() {
   clearEditorDraftStorage();
   // Other tabs of this browser drop their drafts and return to sign-in too.
   try {
-    new BroadcastChannel(sessionChannel).postMessage("logout");
+    new BroadcastChannel(sessionChannel).postMessage({ type: "logout", tab: tabId });
   } catch {
     // Without BroadcastChannel the other tabs notice at their next request.
   }
 }
 
 export const sessionChannel = "infralink.session";
+/** Identifies this tab, so it ignores its own sign-out broadcast. */
+export const tabId =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : String(Math.random());
 
 export async function createInvitation(
   projectId: string,

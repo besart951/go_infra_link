@@ -369,3 +369,9 @@
   padding-inline: 0.5rem;
   font-size: 0.75rem;
 }
+@media (pointer: coarse) {
+  .live-editor .cell-resolve button {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+}

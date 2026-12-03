@@ -2,7 +2,6 @@
 const reasons: Record<string, string> = {
   duplicate: "Dieser Wert ist bereits vergeben.",
   range: "Der Wert liegt ausserhalb des erlaubten Bereichs.",
-  overlap: "Der Nummernbereich überschneidet sich mit einem anderen Anlagentyp.",
   in_use: "Der Bereich schliesst bereits verwendete Nummern aus.",
   reference: "Die Auswahl passt nicht zum übergeordneten Eintrag.",
 };

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import FacilityFields from "./FacilityFields.svelte";
@@ -124,11 +124,15 @@
     editing = false;
     deleting = null;
   });
+  // Runs when the selected id changes, not on every reload of the data.
+  const selectedId = $derived(selected?.id);
   $effect(() => {
-    const id = selected?.id;
+    const id = selectedId;
     if (!id) return;
-    for (let parentId = itemsById.get(id)?.parentId; parentId && itemsById.has(parentId); parentId = itemsById.get(parentId)?.parentId)
-      collapsed.delete(parentId);
+    untrack(() => {
+      for (let parentId = itemsById.get(id)?.parentId; parentId && itemsById.has(parentId); parentId = itemsById.get(parentId)?.parentId)
+        collapsed.delete(parentId);
+    });
     void tick().then(() => document.querySelector(`[data-facility-id="${CSS.escape(id)}"] > .structure-row`)?.scrollIntoView({ block: "nearest" }));
   });
   function linkSelected(id: string) {
@@ -197,9 +201,11 @@
   }
   async function remove() {
     if (!deleting) return;
+    // Compared before the reload, which removes the element from the data.
+    const wasSelected = deleting.id === selection;
     const result=await session.change({action:prefix+".delete",id:deleting.id,expectedRevision:deleting.revision});
     if (result) {
-      if (deleting.id === selected?.id) {
+      if (wasSelected) {
         await goto(deleting.parentId ? structureLink(deleting.parentId) : "/planung?project=" + encodeURIComponent(session.id), {noScroll: true});
       }
       deleting = null;
@@ -240,7 +246,7 @@
           {@const expanded = open(item.id)}
           <li data-facility-id={facility?.id}>
             <div class="structure-row" class:structure-current={selected?.id === item.id}>
-              {#if childCount}
+              {#if childCount && !query}
                 <button class="structure-toggle" type="button" aria-expanded={expanded} aria-label={(expanded ? "Zuklappen: " : "Aufklappen: ") + item.name}
                   onclick={() => toggle(item.id)}><ChevronRight size={15} aria-hidden="true" /></button>
               {:else}<span class="structure-toggle-space"></span>{/if}
@@ -304,7 +310,7 @@
           </select>
         {/if}
         <FacilityFields {kind} bind:details bind:address bind:systemType catalog={session.data.catalog}
-          nodes={session.data.nodes} {parent} id={saved?.id} busy={session.busy} invalidField={session.invalidField} />
+          nodes={session.data.nodes} {parent} id={saved?.id} busy={session.busy} invalidField={session.invalidField} invalidReason={session.invalidReason} />
         <div class="planning-actions"><button type="submit" disabled={session.busy}>Speichern</button><button class="secondary" type="button" disabled={session.busy} onclick={()=>editing=false}>Abbrechen</button></div>
       </form>
     {:else if writable && deleting}
@@ -481,6 +487,10 @@
   .structure-path li + li::before { content: "/"; margin-inline-end: 0.375rem; }
   .structure-path li { overflow-wrap: anywhere; }
   .structure-properties :global(.planning-form) { margin: 0; }
+  @media (pointer: coarse) {
+    .structure-toggle, .structure-toggle-space { width: 2.5rem; height: 2.5rem; }
+    .structure-actions button, .structure-action-link, .structure-toolbar button { min-height: 2.5rem; min-width: 2.5rem; justify-content: center; }
+  }
   @media (max-width: 600px) {
     .structure-row { flex-wrap: wrap; }
     .structure-actions { width: 100%; padding-inline-start: 1.75rem; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { signingOut } from "./draft-storage";
   import { onMount, tick, untrack } from "svelte";
   import Search from "@lucide/svelte/icons/search";
   import BacnetDetails from "./BacnetDetails.svelte";
@@ -117,7 +118,7 @@
 
 <svelte:window onoffline={() => session.offline()} ononline={() => void session.connect()} onpagehide={() => session.persist()}
   onpageshow={(event) => { if (event.persisted) void session.connect(); }}
-  onbeforeunload={(event) => { if (session.count > 0 && !session.locked) event.preventDefault(); }} />
+  onbeforeunload={(event) => { if (session.count > 0 && !session.locked && !signingOut()) event.preventDefault(); }} />
 <svelte:document onvisibilitychange={() => { if (!document.hidden && session.status === "offline") void session.connect(); }} />
 
 <section class="live-editor workspace-panel" id="projekteditor" aria-labelledby="editor-title"

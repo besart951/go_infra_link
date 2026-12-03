@@ -141,6 +141,8 @@ export class PlanningSession {
   busy = $state(false);
   message = $state("");
   invalidField = $state("");
+  invalidReason = $state("");
+  private loads = 0;
   private path: string;
   private readonly unconfirmed = new Map<string, string>();
   constructor(readonly id: string) {
@@ -148,6 +150,8 @@ export class PlanningSession {
   }
   /** Loads the project; a quiet reload after a remote change keeps the page on a passing network error. */
   async load(quiet = false) {
+    // Only the newest load counts, so a slow background reload cannot undo a fresh save.
+    const current = ++this.loads;
     try {
       const [workspace, data, snapshot, history] = await Promise.all([
         readWorkspace(),
@@ -155,6 +159,7 @@ export class PlanningSession {
         request<{ rows: EditorRow[]; canWrite: boolean }>(this.path + "/snapshot"),
         request<History[]>(this.path + "/history"),
       ]);
+      if (current !== this.loads) return;
       const project = workspace.projects.find((item) => item.id === this.id);
       if (!project) throw new PlanningError(403, "access_denied", 0);
       this.workspace = workspace;
@@ -165,6 +170,7 @@ export class PlanningSession {
       this.history = history;
       this.phase = "ready";
     } catch (error) {
+      if (current !== this.loads) return;
       const denied = error instanceof PlanningError && [401, 403, 404].includes(error.status);
       if (quiet && !denied) return;
       this.phase = denied ? "denied" : "error";
@@ -193,6 +199,7 @@ export class PlanningSession {
     } catch (error) {
       if (error instanceof PlanningError) {
         this.invalidField = error.field ?? "";
+        this.invalidReason = error.reason ?? "";
         if (error.status < 500) this.unconfirmed.delete(key);
         if (error.code === "in_use" || error.code === "referenced") {
           this.message = error.count

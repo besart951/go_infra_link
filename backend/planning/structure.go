@@ -162,10 +162,12 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 		if _, duplicate := used[d.GADevice]; duplicate || d.GADevice == "" {
 			return invalidBecause("gaDevice", "duplicate")
 		}
-		// One address per VLAN in the company, as in the original InfraLink.
+		// One address per VLAN in the company, as in the original InfraLink. An unchanged
+		// address and VLAN pass, so a controller with a duplicate from older data stays editable.
 		if c.Address != "" {
 			var taken bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND kind='controller' AND id::text<>$2 AND address=$3 AND coalesce(details->>'vlan','')=$4)", tenant, id, c.Address, d.VLAN).Scan(&taken); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND kind='controller' AND id::text<>$2 AND address=$3 AND coalesce(details->>'vlan','')=$4)
+   AND NOT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND id::text=$2 AND address=$3 AND coalesce(details->>'vlan','')=$4)`, tenant, id, c.Address, d.VLAN).Scan(&taken); err != nil {
 				return err
 			}
 			if taken {

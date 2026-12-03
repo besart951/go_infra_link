@@ -61,6 +61,10 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 		if n.Kind == "cabinet" && n.Details != nil {
 			n.Details.Number = ""
 		}
+		// A copied controller is a new device on the network: its IP address is assigned again.
+		if n.Kind == "controller" {
+			n.Address = ""
+		}
 		dest, err := nodeChangeKey(ctx, tx, key, to, Change{Action: "node.create", Kind: n.Kind, Name: n.Name, Address: n.Address, Parent: mapping[n.Parent], Details: n.Details, SystemType: n.SystemType})
 		if err != nil {
 			return err

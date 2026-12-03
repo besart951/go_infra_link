@@ -18,7 +18,7 @@
   import X from "@lucide/svelte/icons/x";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Users from "@lucide/svelte/icons/users";
-  import { logout, sessionChannel, WorkspaceError, type Workspace } from "./api";
+  import { logout, sessionChannel, tabId, WorkspaceError, type Workspace } from "./api";
   import { clearEditorDraftStorage } from "$lib/editor/draft-storage";
   import NotificationBell from "$lib/notices/NotificationBell.svelte";
   import type { PlanningArea } from "./navigation";
@@ -87,7 +87,7 @@
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel(sessionChannel);
     channel.onmessage = (event) => {
-      if (event.data !== "logout") return;
+      if (event.data?.type !== "logout" || event.data.tab === tabId) return;
       clearEditorDraftStorage();
       location.assign("/");
     };

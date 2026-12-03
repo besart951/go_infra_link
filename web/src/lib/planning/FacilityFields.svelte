@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Entry, Facility, NodeKind, StructureDetails } from "./session.svelte";
+  import { invalidMessage } from "$lib/validation";
 
   let {
     kind, details = $bindable(), address = $bindable(), systemType = $bindable(), catalog, nodes,
-    parent, id, busy, invalidField,
+    parent, id, busy, invalidField, invalidReason = "",
   }: {
     kind: NodeKind;
     details: StructureDetails;
@@ -15,6 +16,7 @@
     id?: string;
     busy: boolean;
     invalidField: string;
+    invalidReason?: string;
   } = $props();
 
   const types = $derived(catalog.filter((entry) => entry.kind === "system_type"));
@@ -69,7 +71,8 @@
     }
     return out;
   });
-  const problem = (field: string) => (invalidField === field ? errors[field] : advice[field]);
+  const problem = (field: string) =>
+    invalidField === field ? advice[field] ?? invalidMessage(invalidReason, errors[field]) : advice[field];
 
   function firstNumber(min: number, max: number) {
     for (let value = min; value <= max; value++) {

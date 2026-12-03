@@ -5,6 +5,9 @@ export function editorDraftGeneration() {
   return logoutGeneration;
 }
 
+/** True once this tab is signing out; drafts no longer need protecting. */
+export const signingOut = () => logoutGeneration > 0;
+
 export function clearEditorDraftStorage() {
   logoutGeneration++;
   try {

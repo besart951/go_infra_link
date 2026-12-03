@@ -686,7 +686,17 @@ export class ProjectSession {
     if (!draft || !latest || !draft.base.values || this.locked) return;
     if (keep === "server") {
       this.reset(row, field);
-      if (this.drafts[row.id] && !this.conflicts(row)) this.rebase(row);
+      const rest = this.drafts[row.id];
+      // With no conflicting field left, the remaining draft builds on the latest revision.
+      if (
+        rest?.base.values &&
+        !Object.keys(rest.values).some(
+          (key) =>
+            latest.values[key as Field] !== rest.base.values?.[key as Field] &&
+            latest.values[key as Field] !== rest.values[key as Field],
+        )
+      )
+        this.rebase(row);
       return;
     }
     const base = { ...draft.base, values: { ...draft.base.values, [field]: latest.values[field] } };

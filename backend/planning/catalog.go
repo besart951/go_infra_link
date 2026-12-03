@@ -71,10 +71,13 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 	if !textOK(c.Name) {
 		return out, access.ErrInput
 	}
-	// Names are unique per kind regardless of case ("Pumpe" and "pumpe" are the same entry).
+	// Names are unique per kind and parent regardless of case ("Pumpe" and "pumpe" are the
+	// same entry). Only a changed name is checked, so older look-alikes stay editable.
 	var sameName bool
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind=$2 AND lower(name)=lower($3) AND id::text<>$4)", a.Tenant, c.Kind, c.Name, old.ID).Scan(&sameName); err != nil {
-		return out, err
+	if old.ID == "" || !strings.EqualFold(old.Name, c.Name) {
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind=$2 AND lower(name)=lower($3) AND id::text<>$4 AND coalesce(parent_id::text,'')=$5)", a.Tenant, c.Kind, c.Name, old.ID, c.Parent).Scan(&sameName); err != nil {
+			return out, err
+		}
 	}
 	if sameName {
 		return out, invalidBecause("name", "duplicate")
@@ -140,15 +143,6 @@ func catalogChange(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Re
 		}
 		if used {
 			return out, invalidBecause("code", "duplicate")
-		}
-		// Number ranges of system types must not overlap, or numbers become ambiguous.
-		var overlap bool
-		err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM planning_catalog WHERE tenant_id=$1 AND kind='system_type' AND id::text<>$2 AND number_min<=$4 AND number_max>=$3)", a.Tenant, old.ID, c.NumberMin, c.NumberMax).Scan(&overlap)
-		if err != nil {
-			return out, err
-		}
-		if overlap {
-			return out, invalidBecause("numberMin", "overlap")
 		}
 		if old.ID != "" {
 			err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2 AND (details->>'number')::int NOT BETWEEN $3 AND $4)", a.Tenant, old.ID, c.NumberMin, c.NumberMax).Scan(&used)
