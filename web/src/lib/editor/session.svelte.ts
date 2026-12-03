@@ -58,6 +58,7 @@ type StoredEditorDraft = {
   attempt: Batch | null;
 };
 
+export type PresencePerson = { id: string; email: string; location: string };
 export type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
 
 export class ProjectSession {
@@ -127,6 +128,10 @@ export class ProjectSession {
     );
   });
   presence = $state(0);
+  /** People with a live connection, each with where they work. */
+  people = $state.raw<PresencePerson[]>([]);
+  private location = "";
+  private reported: string | null = null;
   status = $state<"loading" | "connecting" | "live" | "offline" | "denied">("loading");
   private cursor: number | null = null;
   private stream?: EventSource;
@@ -261,11 +266,13 @@ export class ProjectSession {
         if (generation !== this.generation) return;
         const data = JSON.parse(event.data);
         this.presence = data.count;
+        this.people = data.people ?? [];
         const changed = this.canWrite !== data.canWrite;
         this.canWrite = data.canWrite;
         if (changed) void this.onAccessChange();
         this.status = "live";
         this.backoff = 500;
+        void this.report();
       });
       source.addEventListener("reset", () => {
         if (generation === this.generation) void this.connect(true);
@@ -288,6 +295,8 @@ export class ProjectSession {
     this.stream?.close();
     this.status = "offline";
     this.presence = 0;
+    this.people = [];
+    this.reported = null;
     clearTimeout(this.retry);
     this.retry = setTimeout(
       () => void this.connect(snapshot || this.cursor === null),
@@ -318,6 +327,8 @@ export class ProjectSession {
     this.planning = { nodes: [], catalog: [], assignments: [], templates: [] };
     this.canWrite = false;
     this.presence = 0;
+    this.people = [];
+    this.reported = null;
     this.status = "denied";
     this.cursor = null;
   }
@@ -490,6 +501,39 @@ export class ProjectSession {
    * group, four-digit SPS system number, GA device, then system part,
    * apparat and two-digit number. Empty while a part is missing.
    */
+  /** Tells others which device this person works on; "" means the list. */
+  locate(deviceId: string) {
+    this.location = deviceId ? "device:" + deviceId : "";
+    void this.report();
+  }
+
+  private async report() {
+    const location = this.location;
+    if (this.status !== "live" || this.reported === location || this.life.signal.aborted) return;
+    this.reported = location;
+    try {
+      const response = await fetch(this.path + "/presence", {
+        method: "POST",
+        mode: "same-origin",
+        signal: this.life.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location }),
+      });
+      if (!response.ok) throw new Error("presence_failed");
+    } catch {
+      // A lost report is sent again with the next presence event.
+      if (this.reported === location) this.reported = null;
+    }
+  }
+
+  /** Where a person works, as shown next to their avatar. */
+  placeOf(location: string) {
+    const id = location.startsWith("device:") ? location.slice(7) : "";
+    const row = id ? this.rows.find((item) => item.id === id) : undefined;
+    if (!row) return "Feldgeräte";
+    return "Feldgeräte · " + (this.designation(row) || row.values.name || "Gerät");
+  }
+
   designation(row: EditorRow) {
     if (row.kind !== "device") return "";
     const systemId =

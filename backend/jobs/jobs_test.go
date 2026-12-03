@@ -101,6 +101,10 @@ func TestWorkbookCopyRecoveryAndRevocation(t *testing.T) {
 	if j := process(export); j.Status != "completed" {
 		t.Fatal(j)
 	}
+	var notified int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM notifications WHERE tenant_id=$1 AND project_id=$2 AND kind='job.completed' AND subject='export'", ws.TenantID, p).Scan(&notified); err != nil || notified != 1 {
+		t.Fatal("job notification", notified, err)
+	}
 	_, data, err := s.Download(ctx, owner, p, export)
 	if err != nil {
 		t.Fatal(err)

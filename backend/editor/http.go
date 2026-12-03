@@ -94,6 +94,20 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 		}
 		auth.JSON(w, 200, result)
 	})
+	mux.HandleFunc("POST /api/projects/{id}/presence", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Location string `json:"location"`
+		}
+		if err := auth.Decode(w, r, &in); err != nil {
+			failure(w, err)
+			return
+		}
+		if err := s.Locate(r.Context(), identity.Session(r), r.PathValue("id"), in.Location); err != nil {
+			failure(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/projects/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		s.events(w, r, identity.Session(r), r.PathValue("id"))
 	})
@@ -144,7 +158,7 @@ func (s Store) events(w http.ResponseWriter, r *http.Request, token, project str
 	var started bool
 	tick := time.NewTicker(650 * time.Millisecond)
 	defer tick.Stop()
-	var previousCount int
+	var previousPeople string
 	var previousWrite bool
 	heartbeat := time.Time{}
 	for {
@@ -178,16 +192,16 @@ func (s Store) events(w http.ResponseWriter, r *http.Request, token, project str
 			}
 			after = c.Cursor
 		}
-		if state.Count != previousCount || state.CanWrite != previousWrite || time.Since(heartbeat) >= 5*time.Second {
+		if state.key() != previousPeople || state.CanWrite != previousWrite || time.Since(heartbeat) >= 5*time.Second {
 			if err = s.deliver(r.Context(), token, project, func(a access.Actor) error {
-				return send(w, "presence", map[string]any{"count": state.Count, "canWrite": a.CanWrite}, nil)
+				return send(w, "presence", map[string]any{"count": len(state.People), "people": state.People, "canWrite": a.CanWrite}, nil)
 			}); err != nil {
 				if revoked(err) {
 					_ = send(w, "revoked", struct{}{}, nil)
 				}
 				return
 			}
-			previousCount, previousWrite, heartbeat = state.Count, state.CanWrite, time.Now()
+			previousPeople, previousWrite, heartbeat = state.key(), state.CanWrite, time.Now()
 		}
 		select {
 		case <-r.Context().Done():

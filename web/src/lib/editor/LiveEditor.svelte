@@ -7,6 +7,7 @@
   import TemplateAssistant from "./TemplateAssistant.svelte";
   import DeviceAssignment from "./DeviceAssignment.svelte";
   import BulkCreate from "./BulkCreate.svelte";
+  import PresenceAvatars from "./PresenceAvatars.svelte";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
@@ -38,6 +39,16 @@
       (session.linkedRow && session.linked?.deviceId === row.id) ||
       session.displayed.some((child) => child.parentId === row.id && (session.has(child) || session.focusedRow === child.id))
   )));
+  // The device a person works on, shared with others after a short pause.
+  let focusedDevice = $derived.by(() => {
+    const row = session.focusedRow.startsWith("draft-") ? undefined : session.rows.find((item) => item.id === session.focusedRow);
+    return row ? (row.kind === "bacnet" ? row.parentId : row.id) : "";
+  });
+  $effect(() => {
+    const device = focusedDevice;
+    const timer = setTimeout(() => session.locate(device), 400);
+    return () => clearTimeout(timer);
+  });
   let lastPage = $derived(Math.max(0, Math.ceil(session.page.total / pageSize) - 1));
   const statusText = {
     loading: "Editor wird geladen …", connecting: "Live-Verbindung wird aufgebaut …",
@@ -123,6 +134,8 @@
         {#if !session.canWrite}<span>Nur lesen</span>{/if}
       {/if}
     </div>
+    <!-- Outside the status region, so moving people are not announced. -->
+    <PresenceAvatars people={session.people} placeOf={(location) => session.placeOf(location)} />
   </div>
   {#if session.canWrite || session.displayed.length || filter || system}
     <div class="editor-toolbar">
