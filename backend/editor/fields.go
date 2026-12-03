@@ -153,3 +153,14 @@ func validateField(ctx context.Context, tx pgx.Tx, a access.Actor, row Row, fiel
 	}
 	return nil
 }
+
+// ValidValues checks stored template values field by field. Catalogue and
+// object references are resolved when a device is created from the template.
+func ValidValues(kind string, values map[string]string) error {
+	for field, value := range values {
+		if !valid(kind, field, value) {
+			return Invalid{field}
+		}
+	}
+	return nil
+}

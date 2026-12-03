@@ -23,7 +23,7 @@
   import type { PlanningArea } from "./navigation";
   import "./shell.css";
 
-  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles" | "catalogs" | "alarms";
+  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles" | "catalogs" | "alarms" | "templates";
   let {
     area, title, workspace, projectId = "", projectName, section = "structure", onSignOut, pending = false, children,
   }: {
@@ -131,10 +131,12 @@
             <li><a href={planningHref} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "structure" ? "page" : undefined}><Layers3 size={16} aria-hidden="true" /><span class="infra-nav-label">Anlagenstruktur</span></a></li>
           </ul>
         </div>
+      {/if}
+      {#if tenant}
         <div class="infra-nav-group">
           <p class="infra-caption">Vorlagen</p>
           <ul>
-            <li><a href={planningHref + "&bereich=templates"} data-sveltekit-reload onclick={closeNavigation} aria-current={area === "planning" && section === "templates" ? "page" : undefined}><Copy size={16} aria-hidden="true" /><span class="infra-nav-label">Objektvorlagen</span></a></li>
+            <li><a href="/vorlagen" data-sveltekit-reload onclick={closeNavigation} aria-current={area === "templates" ? "page" : undefined}><Copy size={16} aria-hidden="true" /><span class="infra-nav-label">Objektdaten</span></a></li>
           </ul>
         </div>
       {/if}

@@ -134,6 +134,9 @@ func newDemo(ctx context.Context, tx pgx.Tx, person string) (string, string, err
 	if err == nil {
 		_, err = tx.Exec(ctx, "SELECT seed_editor_example($1,$2)", tenant, project)
 	}
+	if err == nil {
+		_, err = tx.Exec(ctx, "SELECT seed_company_templates($1,$2)", tenant, person)
+	}
 	return tenant, project, err
 }
 
