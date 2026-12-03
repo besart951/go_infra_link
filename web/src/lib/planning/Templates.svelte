@@ -22,18 +22,18 @@
   }
 </script>
 <section class="planning-panel" aria-labelledby="templates-title">
-  <h2 id="templates-title">Gerätevorlagen</h2>
+  <h2 id="templates-title">Objektvorlagen</h2>
   {#if session.data.templates.length}
     <ul class="planning-list">{#each session.data.templates as item (item.id)}
       <li><div><strong>{item.name}</strong><p>Version {item.version}</p></div>
         {#if session.canWrite}<div class="planning-actions"><button class="secondary" type="button" onclick={()=>prepare("apply",item)}>Anwenden</button>
           <button type="button" class="secondary" onclick={()=>prepare("capture",item)}>Neue Version</button></div>{/if}</li>
     {/each}</ul>
-  {:else}<p>Dieses Projekt enthält noch keine Gerätevorlagen.</p>{/if}
+  {:else}<p>Dieses Projekt enthält noch keine Objektvorlagen.</p>{/if}
   {#if session.canWrite && devices.length}<button type="button" onclick={()=>prepare("capture",null)}>Vorlage erfassen</button>{/if}
   {#if session.canWrite && !devices.length}<p>Eine Vorlage benötigt ein Feldgerät als Quelle.</p>{/if}
   {#if session.canWrite && opened}
-    <form class="planning-form" method="post" aria-label="Gerätevorlage bearbeiten" onsubmit={submit} oninput={()=>operation=undefined}>
+    <form class="planning-form" method="post" aria-label="Objektvorlage bearbeiten" onsubmit={submit} oninput={()=>operation=undefined}>
       {#if action==="capture"}<label for="source-device">Quellgerät</label><select id="source-device" name="device" required bind:value={device}>
         {#each devices as row (row.id)}<option value={row.id}>{row.values.designation} · {row.values.name}</option>{/each}</select>
       {:else if template}

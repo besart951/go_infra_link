@@ -22,7 +22,7 @@ async function add(
     await form.getByLabel(parent.label, { exact: true }).selectOption({ label: parent.name });
   if (kind === "system") {
     await form
-      .getByLabel("Systemtyp", { exact: true })
+      .getByLabel("Anlagentyp", { exact: true })
       .selectOption({ label: "Demotyp Heizung · 1–19" });
   }
   await form.getByRole("button", { name: "Speichern" }).click();
@@ -107,7 +107,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await form.getByLabel("Gebäude", { exact: true }).selectOption({ label: "Haus Süd" });
   await form.getByRole("button", { name: "Speichern" }).click();
   await expect(row("Schrank Mitte")).toContainText("Haus Süd");
-  await page.getByRole("button", { name: "Verlauf", exact: true }).click();
+  await page.getByRole("button", { name: "Historie", exact: true }).click();
   await page.getByText("Schrank Mitte · Erstellt · Revision 1", { exact: true }).click();
   await page.getByRole("button", { name: "Diesen Stand wiederherstellen" }).click();
   await page.getByRole("button", { name: "Wiederherstellung bestätigen" }).click();
@@ -117,10 +117,10 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await page.getByRole("button", { name: "Projektstruktur", exact: true }).click();
   await expect(row("Schrank Mitte")).toContainText("Haus Nord");
   await add(page, "controller", "DDC-1", { label: "Schaltschrank", name: "Schrank Mitte" });
-  await add(page, "system", "Heizung", { label: "Steuerung", name: "DDC-1" });
+  await add(page, "system", "Heizung", { label: "SPS-Controller", name: "DDC-1" });
   await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("Haus Nord");
   await expect(page.getByRole("link", { name: "Feldgeräte und BACnet öffnen" })).toBeVisible();
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
+  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
   await add(page, "system_part", "Wärmeerzeugung", undefined, true);
   await add(
     page,
@@ -133,20 +133,18 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await page.getByRole("button", { name: "Zuordnungen für T01 bearbeiten" }).click();
   const mapping = page.getByRole("form", { name: "Gerät zuordnen" });
   await mapping.getByLabel("Anlage", { exact: true }).selectOption({ label: "Heizung" });
-  await mapping
-    .getByLabel("Feldgerätetyp", { exact: true })
-    .selectOption({ label: "Temperaturfühler" });
+  await mapping.getByLabel("Apparat", { exact: true }).selectOption({ label: "Temperaturfühler" });
   await mapping.getByRole("button", { name: "Zuordnungen speichern" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "T01" })).toContainText(
     "Temperaturfühler",
   );
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
+  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
   await page.getByRole("button", { name: "Temperaturfühler löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
   await expect(page.getByRole("status")).toContainText(/verwendet/);
-  await page.getByRole("button", { name: "Vorlagen", exact: true }).click();
+  await page.getByRole("button", { name: "Objektvorlagen", exact: true }).click();
   await page.getByRole("button", { name: "Vorlage erfassen" }).click();
-  const template = page.getByRole("form", { name: "Gerätevorlage bearbeiten" });
+  const template = page.getByRole("form", { name: "Objektvorlage bearbeiten" });
   await template.getByLabel("Quellgerät").selectOption({ label: "T01 · Raumtemperatur" });
   await template.getByLabel("Vorlagenname").fill("Raumfühler Standard");
   await template.getByRole("button", { name: "Vorlage speichern" }).click();

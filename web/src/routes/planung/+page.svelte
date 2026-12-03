@@ -9,7 +9,7 @@
   import {PlanningSession} from "$lib/planning/session.svelte";
   import Structure from "$lib/planning/Structure.svelte";import Devices from "$lib/planning/Devices.svelte";
   import Templates from "$lib/planning/Templates.svelte";import History from "$lib/planning/History.svelte";
-  const tabs={structure:"Projektstruktur",catalog:"Katalog",devices:"Gerätezuordnungen",templates:"Vorlagen",history:"Verlauf"};
+  const tabs={structure:"Projektstruktur",catalog:"Kataloge",devices:"Gerätezuordnungen",templates:"Objektvorlagen",history:"Historie"};
   let tab=$state<keyof typeof tabs>("structure");
   let session=$state<PlanningSession>();
   let missing=$state(false);

@@ -18,7 +18,7 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   const workspace = await signIn(page, "catalog-" + info.project.name + "@example.test", password);
   const project = workspace.projectId;
   await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
+  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function save() {
     await form.getByRole("button", { name: "Speichern" }).click();
