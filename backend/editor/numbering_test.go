@@ -127,6 +127,25 @@ func TestApparatNumberScopeAndAtomicSwap(t *testing.T) {
 		}
 	}
 
+	// Numbers 1 and 2 are taken in the first system; the next free ones fill from 3.
+	free, err := store.FreeNumbers(ctx, owner, project, system, part, typ, 1, 3)
+	if err != nil || len(free) != 3 || free[0] != 3 || free[1] != 4 || free[2] != 5 {
+		t.Fatal("free numbers", free, err)
+	}
+	if free, err = store.FreeNumbers(ctx, owner, project, secondSystem.ID, part, typ, 1, 2); err != nil || free[0] != 2 {
+		t.Fatal("free numbers depend on the system", free, err)
+	}
+	if free, err = store.FreeNumbers(ctx, owner, project, system, part, typ, 98, 5); err != nil || len(free) != 2 {
+		t.Fatal("range end", free, err)
+	}
+	stranger, err := accounts.StartSession(ctx, access.Identity{Issuer: "fixture", Subject: rand.Text(), Email: rand.Text() + "@example.test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.FreeNumbers(ctx, stranger, project, system, part, typ, 1, 3); !errors.Is(err, access.ErrDenied) {
+		t.Fatal("foreign session read free numbers", err)
+	}
+
 	peer, err := plan.Change(ctx, owner, project, planning.Change{Action: "project.create", Name: "Gemeinsame Anlage", Operation: rand.Text()})
 	if err != nil {
 		t.Fatal(err)

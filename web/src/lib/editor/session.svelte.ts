@@ -58,7 +58,7 @@ type StoredEditorDraft = {
   attempt: Batch | null;
 };
 
-type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
+export type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
 
 export class ProjectSession {
   rows = $state.raw<EditorRow[]>([]);
@@ -492,14 +492,26 @@ export class ProjectSession {
    */
   designation(row: EditorRow) {
     if (row.kind !== "device") return "";
-    const system = this.systemOf(row);
+    const systemId =
+      this.systemOf(row)?.id ??
+      this.creates.find((item) => item.draftId === row.id)?.systemId ??
+      "";
+    return this.designationFor(
+      systemId,
+      this.value(row, "systemPartId"),
+      this.value(row, "apparatId"),
+      this.value(row, "number"),
+    );
+  }
+
+  designationFor(systemId: string, partId: string, apparatId: string, number: string) {
     const node = (id = "") => this.planning.nodes.find((item) => item.id === id);
+    const system = node(systemId);
     const controller = node(system?.parentId);
     const building = node(node(controller?.parentId)?.parentId);
     const code = (id: string) => this.planning.catalog.find((entry) => entry.id === id)?.code ?? "";
-    const part = code(this.value(row, "systemPartId"));
-    const apparat = code(this.value(row, "apparatId"));
-    const number = this.value(row, "number");
+    const part = code(partId);
+    const apparat = code(apparatId);
     const systemNumber = system?.details?.number ?? "";
     if (
       !building?.details?.code ||
@@ -578,10 +590,11 @@ export class ProjectSession {
     this.message = "";
   }
 
-  add(kind: Kind, parentId: string, values: Values) {
+  add(kind: Kind, parentId: string, values: Values, system?: string) {
     if (!this.canWrite || this.locked) return "";
     const draftId = "draft-" + crypto.randomUUID();
-    const systemId = kind === "device" && this.view.system !== "unassigned" ? this.view.system : "";
+    const systemId =
+      system ?? (kind === "device" && this.view.system !== "unassigned" ? this.view.system : "");
     this.creates = [
       ...this.creates,
       { draftId, kind, parentId, values, ...(systemId && { systemId }) },
@@ -676,7 +689,81 @@ export class ProjectSession {
     if (!this.canWrite || this.locked) return;
     const values = { ...body.device, designation };
     delete values.number;
-    const parentId = this.add("device", "", values);
+    return this.addDeviceWithChildren(values, undefined, body, template);
+  }
+
+  /** Free device numbers on the server for one SPS system, part and apparat. */
+  async freeNumbers(
+    systemId: string,
+    partId: string,
+    apparatId: string,
+    start: number,
+    count: number,
+  ) {
+    const params = new URLSearchParams({
+      systemId,
+      systemPartId: partId,
+      apparatId,
+      start: String(start),
+      count: String(count),
+    });
+    const response = await fetch(this.path + "/editor/free-numbers?" + params, {
+      cache: "no-store",
+      signal: this.life.signal,
+    });
+    if (!response.ok) throw new Error("free_numbers_unavailable");
+    return ((await response.json()) as { numbers: number[] }).numbers;
+  }
+
+  /** Numbers already held by unsaved device drafts in the same placement. */
+  draftNumbers(systemId: string, partId: string, apparatId: string) {
+    return new Set(
+      this.creates
+        .filter(
+          (item) =>
+            item.kind === "device" &&
+            item.systemId === systemId &&
+            item.values.systemPartId === partId &&
+            item.values.apparatId === apparatId,
+        )
+        .map((item) => Number(item.values.number)),
+    );
+  }
+
+  async templateBody(template: Template) {
+    const response = await fetch(
+      this.path +
+        "/editor-templates/" +
+        encodeURIComponent(template.id) +
+        "?version=" +
+        template.version,
+      { cache: "no-store", signal: this.life.signal },
+    );
+    if (!response.ok) throw new Error("template_unavailable");
+    return (await response.json()) as TemplateBody;
+  }
+
+  /** Stages several devices in one SPS system, optionally with the objects of a template. */
+  addDevices(devices: Values[], systemId: string, body?: TemplateBody, template?: Template) {
+    if (!this.canWrite || this.locked) return [];
+    return devices.map((values) =>
+      this.addDeviceWithChildren(
+        body ? { ...body.device, ...values } : values,
+        systemId,
+        body,
+        template,
+      ),
+    );
+  }
+
+  private addDeviceWithChildren(
+    values: Values,
+    systemId: string | undefined,
+    body?: TemplateBody,
+    template?: Template,
+  ) {
+    const parentId = this.add("device", "", values, systemId);
+    if (!body) return parentId;
     const ids = body.children.map(() => "draft-" + crypto.randomUUID());
     const mapping = new Map(body.childIds?.map((id, index) => [id, ids[index]]));
     this.creates = [

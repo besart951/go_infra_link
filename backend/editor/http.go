@@ -36,6 +36,7 @@ func failure(w http.ResponseWriter, err error) {
 }
 func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 	s.readEditorRoutes(mux, identity)
+	s.freeNumberRoutes(mux, identity)
 	mux.HandleFunc("GET /api/projects/{id}/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.Snapshot(r.Context(), identity.Session(r), r.PathValue("id"))
 		if err != nil {

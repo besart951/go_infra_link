@@ -6,6 +6,7 @@
   import EditorCell from "./EditorCell.svelte";
   import TemplateAssistant from "./TemplateAssistant.svelte";
   import DeviceAssignment from "./DeviceAssignment.svelte";
+  import BulkCreate from "./BulkCreate.svelte";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
@@ -150,6 +151,7 @@
       </div>
       {#if session.canWrite}
         <CreateRow {session} />
+        <BulkCreate {session} {system} />
         <TemplateAssistant {session} />
       {/if}
     </div>
