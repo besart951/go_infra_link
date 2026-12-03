@@ -315,3 +315,35 @@
 .editor-designation {
   white-space: nowrap;
 }
+/* The view menu opens below its button where anchor positioning exists and centred elsewhere. */
+.editor-view-button {
+  anchor-name: --editor-view;
+}
+.editor-view-menu {
+  position-anchor: --editor-view;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.editor-view-menu:popover-open {
+  display: grid;
+  gap: 4px;
+}
+.editor-view-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+@media (pointer: coarse) {
+  .editor-view-menu label {
+    min-height: 44px;
+  }
+}

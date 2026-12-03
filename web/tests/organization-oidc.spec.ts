@@ -67,13 +67,11 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
     await expect(page.getByText("Inbetriebnahme · Bearbeiten")).toBeVisible();
 
     await sidebarLink(page, project.name);
+    await projectTab(page, "Einstellungen");
+    await page.getByLabel("Aktive Projektphase").selectOption({ label: "Inbetriebnahme" });
+    await page.getByRole("button", { name: "Phase speichern" }).click();
+    await expect(page.getByText("Projektphase gespeichert.")).toBeVisible();
     await projectTab(page, "Beteiligte");
-    await page.getByRole("button", { name: "Projektphase ändern" }).click();
-    await dialog
-      .getByRole("combobox", { name: "Projektphase", exact: true })
-      .selectOption({ label: "Inbetriebnahme" });
-    await dialog.getByRole("button", { name: "Speichern" }).click();
-    await expect(dialog).toHaveCount(0);
     await page.getByRole("button", { name: "Person oder Team zuordnen" }).click();
     await dialog
       .getByRole("combobox", { name: "Zuordnung für", exact: true })

@@ -108,6 +108,21 @@ func (s Store) Routes(mux *http.ServeMux, identity *auth.App) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	mux.HandleFunc("POST /api/projects/{id}/presence/beat", identity.Mutation(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Section string `json:"section"`
+		}
+		if err := auth.Decode(w, r, &in); err != nil {
+			failure(w, err)
+			return
+		}
+		people, err := s.Beat(r.Context(), identity.Session(r), r.PathValue("id"), in.Section)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		auth.JSON(w, 200, map[string]any{"people": people})
+	}))
 	mux.HandleFunc("GET /api/projects/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		s.events(w, r, identity.Session(r), r.PathValue("id"))
 	})

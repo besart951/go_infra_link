@@ -49,3 +49,11 @@ export async function createCatalogEntry(page: Page, kind: string, name: string)
   await form.getByLabel("Name", { exact: true }).fill(name);
   return form;
 }
+
+/** Opens the grid's view menu and switches on a column group. */
+export async function showColumns(page: Page, name: string) {
+  const option = page.getByLabel(name);
+  if (!(await option.isVisible())) await page.getByRole("button", { name: "Ansicht" }).click();
+  await option.check();
+  await page.keyboard.press("Escape");
+}

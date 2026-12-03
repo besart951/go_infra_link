@@ -24,6 +24,8 @@ type Person struct {
 	ID       string `json:"id"`
 	Email    string `json:"email"`
 	Location string `json:"location"`
+	// Device names the device for a device location.
+	Device string `json:"device,omitempty"`
 }
 
 // key changes whenever someone joins, leaves or moves.
@@ -77,17 +79,7 @@ func (s Store) poll(ctx context.Context, token, project string, after int64, con
 		if err != nil {
 			return err
 		}
-		// One entry per person with the most recently renewed connection's location.
-		rows, err = tx.Query(ctx, `SELECT DISTINCT ON (i.id) i.id::text,i.email,coalesce(e.location,'') FROM editor_presence e
-   JOIN sessions s ON s.token_hash=e.session_hash AND s.tenant_id=e.tenant_id
-   JOIN project_access a ON (a.tenant_id,a.project_id,a.person_id)=(e.tenant_id,e.project_id,s.person_id)
-   JOIN identities i ON i.id=s.person_id
-   WHERE e.tenant_id=$1 AND e.project_id=$2 AND e.expires_at>now() AND s.expires_at>now()
-   ORDER BY i.id,e.expires_at DESC LIMIT 200`, a.Tenant, project)
-		if err != nil {
-			return err
-		}
-		out.People, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
+		out.People, err = present(ctx, tx, a.Tenant, project)
 		return err
 	})
 	if err == nil && nextConnection != "" {
@@ -96,7 +88,53 @@ func (s Store) poll(ctx context.Context, token, project string, after int64, con
 	return out, err
 }
 
-var locations = regexp.MustCompile(`^(device:[0-9a-f-]{36})?$`)
+// present lists one entry per person with the location of their most
+// recently renewed connection. Only sessions that still see the project count.
+func present(ctx context.Context, tx pgx.Tx, tenant, project string) ([]Person, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (i.id) i.id::text,i.email,coalesce(e.location,''),
+     coalesce(device_designation(r.tenant_id,r.id),r.fields->>'name','')
+   FROM editor_presence e
+   JOIN sessions s ON s.token_hash=e.session_hash AND s.tenant_id=e.tenant_id
+   JOIN project_access a ON (a.tenant_id,a.project_id,a.person_id)=(e.tenant_id,e.project_id,s.person_id)
+   JOIN identities i ON i.id=s.person_id
+   LEFT JOIN editor_rows r ON e.location LIKE 'device:%' AND r.tenant_id=e.tenant_id AND r.project_id=e.project_id AND r.id::text=substr(e.location,8)
+   WHERE e.tenant_id=$1 AND e.project_id=$2 AND e.expires_at>now() AND s.expires_at>now()
+   ORDER BY i.id,e.expires_at DESC LIMIT 200`, tenant, project)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Person])
+}
+
+// Beat keeps a project tab without live stream present for 20 seconds and
+// returns who is in the project.
+func (s Store) Beat(ctx context.Context, token, project, section string) ([]Person, error) {
+	if !sections.MatchString(section) {
+		return nil, access.ErrInput
+	}
+	var out []Person
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		a, err := access.Scope(ctx, tx, token, project)
+		if err != nil {
+			return err
+		}
+		key := access.Digest(token)
+		if _, err = tx.Exec(ctx, "DELETE FROM editor_presence WHERE (tenant_id=$1 AND project_id=$2 AND session_hash=$3 AND location LIKE 'tab:%') OR expires_at<now()", a.Tenant, project, key); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at,location) VALUES($1,$2,$3,now()+interval '20 seconds',$4)", a.Tenant, project, key, "tab:"+section); err != nil {
+			return err
+		}
+		out, err = present(ctx, tx, a.Tenant, project)
+		return err
+	})
+	return out, err
+}
+
+var (
+	locations = regexp.MustCompile(`^(device:[0-9a-f-]{36})?$`)
+	sections  = regexp.MustCompile(`^(structure|templates|participants|excel|history|settings)$`)
+)
 
 // Locate records where this session works in the project. It changes only
 // the caller's own connections and needs current project access.
@@ -109,7 +147,7 @@ func (s Store) Locate(ctx context.Context, token, project, location string) erro
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE editor_presence SET location=nullif($4,'') WHERE tenant_id=$1 AND project_id=$2 AND session_hash=$3", a.Tenant, project, access.Digest(token), location)
+		_, err = tx.Exec(ctx, "UPDATE editor_presence SET location=nullif($4,'') WHERE tenant_id=$1 AND project_id=$2 AND session_hash=$3 AND (location IS NULL OR location LIKE 'device:%')", a.Tenant, project, access.Digest(token), location)
 		return err
 	})
 }

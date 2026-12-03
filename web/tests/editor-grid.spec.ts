@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { createCatalogEntry } from "./navigation";
+import { createCatalogEntry, showColumns } from "./navigation";
 
 test("bildet das Kennzeichen aus Anlage, Anlagenteil, Apparat und Nummer und sortiert das Raster", async ({
   page,
@@ -34,7 +34,7 @@ test("bildet das Kennzeichen aus Anlage, Anlagenteil, Apparat und Nummer und sor
   await mapping.getByRole("button", { name: "Zuordnung speichern" }).click();
   await expect(mapping).toHaveCount(0);
 
-  await page.getByLabel("Weitere Felder").check();
+  await showColumns(page, "Weitere Felder");
   const row = page.locator('[data-row-id="' + t01.id + '"]');
   await row.locator("#cell-" + t01.id + "-systemPartId").selectOption({ label: "Pumpe" });
   await row.locator("#cell-" + t01.id + "-apparatId").selectOption({ label: "Fühler" });
@@ -45,7 +45,9 @@ test("bildet das Kennzeichen aus Anlage, Anlagenteil, Apparat und Nummer und sor
   await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
 
   await page.reload();
+  await page.getByRole("button", { name: "Ansicht" }).click();
   await expect(page.getByLabel("Weitere Felder")).toBeChecked();
+  await page.keyboard.press("Escape");
   await expect(row.locator("#cell-" + t01.id + "-designation")).toHaveText(/PUFUE03$/);
   const header = page.getByRole("columnheader", { name: /Kennzeichen/ });
   await expect(header).toHaveAttribute("aria-sort", "ascending");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { createCatalogEntry } from "./navigation";
+import { createCatalogEntry, showColumns } from "./navigation";
 
 test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft am BACnet-Objekt", async ({
   page,
@@ -50,7 +50,7 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await expect(form.getByLabel("Prüfregeln (JSON)")).toHaveValue(/-9007199254740993/);
   await form.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await page.goto("/workspace?project=" + signed.projectId);
-  await page.getByLabel("Weitere Felder").check();
+  await showColumns(page, "Weitere Felder");
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parent = initial.rows.find((r: { kind: string }) => r.kind === "bacnet").parentId;
   await page

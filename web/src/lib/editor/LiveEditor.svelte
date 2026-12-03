@@ -7,7 +7,8 @@
   import TemplateAssistant from "./TemplateAssistant.svelte";
   import DeviceAssignment from "./DeviceAssignment.svelte";
   import BulkCreate from "./BulkCreate.svelte";
-  import PresenceAvatars from "./PresenceAvatars.svelte";
+  import Renumber from "./Renumber.svelte";
+  import PresenceAvatars from "$lib/workspace/PresenceAvatars.svelte";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
@@ -135,7 +136,7 @@
       {/if}
     </div>
     <!-- Outside the status region, so moving people are not announced. -->
-    <PresenceAvatars people={session.people} placeOf={(location) => session.placeOf(location)} />
+    <PresenceAvatars people={session.people} />
   </div>
   {#if session.canWrite || session.displayed.length || filter || system}
     <div class="editor-toolbar">
@@ -165,18 +166,22 @@
       {#if session.canWrite}
         <CreateRow {session} />
         <BulkCreate {session} {system} />
+        <Renumber {session} {devices} />
         <TemplateAssistant {session} />
       {/if}
     </div>
     <div class="editor-toolbar editor-view-options">
-      <label><input type="checkbox" bind:checked={showDetails} onchange={(event) => {
-        remember("details", event.currentTarget.checked);
-        if (event.currentTarget.checked) void session.loadDeviceDetails();
-      }} /> Weitere Felder</label>
-      <label><input type="checkbox" bind:checked={showSpecs} onchange={(event) => {
-        remember("specs", event.currentTarget.checked);
-        if (event.currentTarget.checked) void session.loadDeviceDetails();
-      }} /> Gerätespezifikationen</label>
+      <button type="button" class="secondary editor-view-button" popovertarget="editor-view">Ansicht</button>
+      <div id="editor-view" class="editor-view-menu" popover aria-label="Spalten">
+        <label><input type="checkbox" bind:checked={showDetails} onchange={(event) => {
+          remember("details", event.currentTarget.checked);
+          if (event.currentTarget.checked) void session.loadDeviceDetails();
+        }} /> Weitere Felder</label>
+        <label><input type="checkbox" bind:checked={showSpecs} onchange={(event) => {
+          remember("specs", event.currentTarget.checked);
+          if (event.currentTarget.checked) void session.loadDeviceDetails();
+        }} /> Gerätespezifikationen</label>
+      </div>
       {#if (showDetails || showSpecs) && !session.detailsReady && session.status !== "offline"}
         <span role="status">Gerätedetails werden geladen …</span>
       {/if}

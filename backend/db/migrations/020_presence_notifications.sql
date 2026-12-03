@@ -1,5 +1,7 @@
--- Where a person works in a project. NULL means the field device list.
-ALTER TABLE editor_presence ADD COLUMN location text CHECK (location ~ '^device:[0-9a-f-]{36}$');
+-- Where a person works in a project. NULL means the field device list,
+-- tab:<section> a project tab without live stream.
+ALTER TABLE editor_presence ADD COLUMN location text
+    CHECK (location ~ '^(device:[0-9a-f-]{36}|tab:(structure|templates|participants|excel|history|settings))$');
 
 -- Personal notifications. project_id has no foreign key, so a notification
 -- outlives its project; the reader checks access before linking to it.

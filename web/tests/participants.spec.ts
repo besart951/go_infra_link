@@ -39,7 +39,9 @@ test("zeigt Anwesende mit Ort und entfernt sie nach Entzug des Zugriffs", async 
     await signIn(guest, guestEmail, password, true);
     await expect(guest.getByText("Live verbunden", { exact: true })).toBeVisible();
     await expect(present).toHaveCount(2);
-    await expect(owner.getByRole("link", { name: "Benachrichtigungen, 1 ungelesen" })).toBeVisible({
+    await expect(
+      owner.getByRole("button", { name: "Benachrichtigungen, 1 ungelesen" }),
+    ).toBeVisible({
       timeout: 40_000,
     });
 
@@ -76,7 +78,7 @@ test("zeigt Anwesende mit Ort und entfernt sie nach Entzug des Zugriffs", async 
     await expect(owner.getByRole("main").getByRole("link", { name: project.name })).toBeVisible();
     await owner.getByRole("button", { name: "Alle als gelesen markieren" }).click();
     await expect(
-      owner.getByRole("link", { name: "Benachrichtigungen", exact: true }),
+      owner.getByRole("button", { name: "Benachrichtigungen", exact: true }),
     ).toBeVisible();
   } finally {
     await context?.close();

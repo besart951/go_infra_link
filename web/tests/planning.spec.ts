@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { createCatalogEntry, openCatalogKind, projectTab } from "./navigation";
+import { createCatalogEntry, openCatalogKind, projectTab, showColumns } from "./navigation";
 
 async function add(
   page: Page,
@@ -144,7 +144,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await expect(mapping).toHaveCount(0);
   const t01Row = page.locator('[data-row-id="' + t01.id + '"]');
   await expect(t01Row).toContainText("Heizung");
-  await page.getByLabel("Weitere Felder").check();
+  await showColumns(page, "Weitere Felder");
   await t01Row
     .locator("#cell-" + t01.id + "-systemPartId")
     .selectOption({ label: "Wärmeerzeugung" });

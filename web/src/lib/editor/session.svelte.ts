@@ -1,3 +1,4 @@
+import type { PresencePerson } from "$lib/workspace/presence";
 import { editorDraftGeneration, readEditorDraft, writeEditorDraft } from "./draft-storage";
 import type { Planning, Template } from "$lib/planning/session.svelte";
 import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
@@ -58,7 +59,6 @@ type StoredEditorDraft = {
   attempt: Batch | null;
 };
 
-export type PresencePerson = { id: string; email: string; location: string };
 export type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
 
 export class ProjectSession {
@@ -524,14 +524,6 @@ export class ProjectSession {
       // A lost report is sent again with the next presence event.
       if (this.reported === location) this.reported = null;
     }
-  }
-
-  /** Where a person works, as shown next to their avatar. */
-  placeOf(location: string) {
-    const id = location.startsWith("device:") ? location.slice(7) : "";
-    const row = id ? this.rows.find((item) => item.id === id) : undefined;
-    if (!row) return "Feldgeräte";
-    return "Feldgeräte · " + (this.designation(row) || row.values.name || "Gerät");
   }
 
   designation(row: EditorRow) {

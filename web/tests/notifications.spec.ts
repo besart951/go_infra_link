@@ -41,7 +41,15 @@ test("zeigt ungelesene Benachrichtigungen an der Glocke und markiert sie als gel
     return route.fulfill({ status: 204 });
   });
   await page.goto("/benachrichtigungen");
-  await expect(page.getByRole("link", { name: "Benachrichtigungen, 1 ungelesen" })).toBeVisible();
+  const bell = page.getByRole("button", { name: "Benachrichtigungen, 1 ungelesen" });
+  await bell.click();
+  const panel = page.locator("[popover]:popover-open");
+  await expect(panel.getByRole("link", { name: "Excel-Import fehlgeschlagen" })).toHaveAttribute(
+    "href",
+    "/auftraege?project=project",
+  );
+  await expect(panel.getByRole("link", { name: "Alle Benachrichtigungen" })).toBeVisible();
+  await page.keyboard.press("Escape");
   const items = page.getByRole("main").getByRole("listitem");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("Excel-Import fehlgeschlagen");
@@ -57,6 +65,6 @@ test("zeigt ungelesene Benachrichtigungen an der Glocke und markiert sie als gel
     .click();
   expect(read).toEqual({ ids: ["a"] });
   await expect(page.getByRole("status").filter({ hasText: "Als gelesen markiert." })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Benachrichtigungen", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Benachrichtigungen", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Alle als gelesen markieren" })).toHaveCount(0);
 });

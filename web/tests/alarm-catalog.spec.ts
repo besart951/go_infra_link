@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
-import { createCatalogEntry } from "./navigation";
+import { createCatalogEntry, showColumns } from "./navigation";
 
 const createForm = createCatalogEntry;
 test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet-Entwurf", async ({
@@ -80,7 +80,7 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   expect(definition.metadata.fields[1].fieldId).toBe(temp.id);
 
   await page.goto("/workspace?project=" + project);
-  await page.getByLabel("Weitere Felder").check();
+  await showColumns(page, "Weitere Felder");
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parentId = initial.rows.find((row: { kind: string }) => row.kind === "bacnet").parentId;
   await page

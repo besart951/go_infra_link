@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { PresencePerson } from "./session.svelte";
+  import { placeOf, type PresencePerson } from "./presence";
 
-  let { people, placeOf }: { people: PresencePerson[]; placeOf: (location: string) => string } = $props();
+  let { people }: { people: PresencePerson[] } = $props();
   const visible = 5;
   let shown = $derived(people.slice(0, visible));
   let more = $derived(people.slice(visible));
@@ -12,7 +12,7 @@
 {#if people.length}
   <ul class="presence-avatars" aria-label="Gerade im Projekt">
     {#each shown as person (person.id)}
-      {@const place = placeOf(person.location)}
+      {@const place = placeOf(person)}
       <li title={person.email + " · " + place}>
         <span aria-hidden="true">{initials(person.email)}</span>
         <span class="infra-visually-hidden">{person.email}, {place}</span>

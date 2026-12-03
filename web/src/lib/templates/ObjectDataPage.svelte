@@ -24,6 +24,8 @@
     | { type: "delete"; template: CompanyTemplate };
 
   let search = $state("");
+  let apparatFilter = $state("");
+  let previous = $state.raw<TemplateBody | null>(null);
   let mode = $state<Mode | null>(null);
   let body = $state.raw<TemplateBody | null>(null);
   let bodyFailed = $state(false);
@@ -35,22 +37,43 @@
   let shown = $derived(
     session.templates.filter(
       (item) =>
-        !query ||
-        [item.name, ...item.apparatIds.map((id) => session.name(id))].some((text) =>
-          text.toLocaleLowerCase("de-CH").includes(query),
-        ),
+        (!apparatFilter || item.apparatIds.includes(apparatFilter)) &&
+        (!query ||
+          [item.name, ...item.apparatIds.map((id) => session.name(id))].some((text) =>
+            text.toLocaleLowerCase("de-CH").includes(query),
+          )),
     ),
   );
+  // Changes against the previous version, matched by object type and number.
+  let changes = $derived.by(() => {
+    if (!body || !previous) return [];
+    const key = (object: Record<string, string | undefined>) => label(object);
+    const before = new Map(previous.children.map((child) => [key(child), child]));
+    const after = new Map(body.children.map((child) => [key(child), child]));
+    const out: { kind: "Neu" | "Geändert" | "Entfernt"; label: string; text: string }[] = [];
+    for (const [id, child] of after) {
+      const old = before.get(id);
+      if (!old) out.push({ kind: "Neu", label: id, text: child.fixedText ?? "" });
+      else if ((old.fixedText ?? "") !== (child.fixedText ?? "") || (old.description ?? "") !== (child.description ?? ""))
+        out.push({ kind: "Geändert", label: id, text: `${old.fixedText ?? ""} → ${child.fixedText ?? ""}` });
+    }
+    for (const [id, child] of before) if (!after.has(id)) out.push({ kind: "Entfernt", label: id, text: child.fixedText ?? "" });
+    return out;
+  });
 
   let request = 0;
   async function loadBody(template: CompanyTemplate | undefined, version: number) {
     const current = ++request;
     body = null;
+    previous = null;
     bodyFailed = false;
     if (!template) return;
     try {
-      const loaded = await session.body(template.id, version);
-      if (current === request) body = loaded;
+      const [loaded, prior] = await Promise.all([
+        session.body(template.id, version),
+        version > 1 ? session.body(template.id, version - 1).catch(() => null) : null,
+      ]);
+      if (current === request) [body, previous] = [loaded, prior];
     } catch {
       if (current === request) bodyFailed = true;
     }
@@ -74,15 +97,17 @@
     void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
   }
 
-  function edit(template: CompanyTemplate | null) {
-    const source = template ? body : null;
+  /** Opens the editor; a copy starts from the shown version as a new template. */
+  function edit(template: CompanyTemplate | null, copy = false) {
+    const source = template || copy ? body : null;
     session.message = "";
+    const original = copy ? selected : template;
     mode = {
       type: "edit",
       draft: {
-        template,
-        name: template?.name ?? "",
-        apparatIds: [...(template?.apparatIds ?? [])],
+        template: copy ? null : template,
+        name: copy && original ? "Kopie von " + original.name : (template?.name ?? ""),
+        apparatIds: [...(original?.apparatIds ?? [])],
         deviceName: source?.device.name ?? "",
         description: source?.device.description ?? "",
         objects: (source?.children ?? []).map((child, index) => ({
@@ -205,6 +230,12 @@
         <Search size={16} aria-hidden="true" />
         <input id="objectdata-search" type="search" placeholder="Suchen …" bind:value={search} />
       </div>
+      <label class="objectdata-filter">Apparat
+        <select bind:value={apparatFilter}>
+          <option value="">Alle Apparate</option>
+          {#each apparats as entry (entry.id)}<option value={entry.id}>{entry.name}</option>{/each}
+        </select>
+      </label>
       <ul class="planning-list">
         {#each shown as item (item.id)}
           <li>
@@ -228,6 +259,7 @@
         {#if session.canManage}
           <div class="planning-actions">
             <button type="button" disabled={session.busy || !body} onclick={() => edit(selected)}>Bearbeiten</button>
+            <button class="secondary" type="button" disabled={session.busy || !body} onclick={() => edit(null, true)}>Kopieren</button>
             <button class="secondary" type="button" disabled={session.busy} onclick={() => selected && (mode = { type: "delete", template: selected })}>Löschen</button>
           </div>
         {/if}
@@ -254,6 +286,16 @@
             </table>
           </div>
         {:else}<p>Diese Vorlage enthält keine BACnet-Objekte.</p>{/if}
+        {#if previous}
+          <h3>Änderungen gegenüber Version {shownVersion - 1}</h3>
+          {#if changes.length}
+            <ul class="objectdata-changes">
+              {#each changes as change (change.kind + change.label)}
+                <li><span class="objectdata-change" data-kind={change.kind}>{change.kind}</span> <span class="technical">{change.label}</span> {change.text}</li>
+              {/each}
+            </ul>
+          {:else}<p>Keine Änderungen an den BACnet-Objekten.</p>{/if}
+        {/if}
       {/if}
       <h3>Versionen</h3>
       <ol class="objectdata-versions">
@@ -353,6 +395,29 @@
 {/if}
 
 <style>
+  .objectdata-filter {
+    display: grid;
+    gap: 4px;
+    margin-block: 8px;
+    font-size: 0.8125rem;
+  }
+  .objectdata-changes {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+  }
+  .objectdata-change {
+    display: inline-block;
+    min-width: 5.5rem;
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
   .objectdata {
     display: grid;
     grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);

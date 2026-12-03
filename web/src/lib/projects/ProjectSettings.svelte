@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PlanningSession } from "$lib/planning/session.svelte";
-  import { projectHref } from "$lib/workspace/navigation";
+  import ProjectPhase from "./ProjectPhase.svelte";
 
   let { session }: { session: PlanningSession } = $props();
   // svelte-ignore state_referenced_locally
@@ -33,10 +33,7 @@
       </form>
     {:else}<p>{project.name}</p><p>Den Namen ändern Projektverantwortliche und Firmenadministratoren.</p>{/if}
   </section>
-  <section class="planning-panel" aria-labelledby="settings-phase">
-    <h2 id="settings-phase">Projektphase</h2>
-    <p>Die aktive Phase und die Phasenrechte verwalten Sie im Reiter <a href={projectHref(session.id, "participants")} data-sveltekit-reload>Beteiligte</a>.</p>
-  </section>
+  <ProjectPhase projectId={session.id} />
   {#if project.canManage}
     <section class="planning-panel" aria-labelledby="settings-delete">
       <h2 id="settings-delete">Projekt löschen</h2>
