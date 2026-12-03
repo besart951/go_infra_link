@@ -421,7 +421,7 @@
     padding: 0.625rem 1rem; border-block-end: 1px solid var(--border);
   }
   .structure-toolbar h2 { margin: 0; padding-inline-end: 0.75rem; border-inline-end: 1px solid var(--border); font-size: 0.875rem; }
-  .structure-toolbar :global(.structure-search) { flex: 0 1 15rem; }
+  .structure-toolbar :global(.structure-search) { flex: 0 1 11rem; }
   .structure-toolbar button { margin: 0; min-height: 2rem; font-size: 0.8125rem; }
   .structure-create { margin-inline-start: auto !important; }
   .structure-segmented { display: inline-flex; }
