@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { projectTab, sidebarLink } from "./navigation";
 
 async function add(
   page: Page,
@@ -40,7 +41,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   const workspace = await signIn(page, email, password);
   const project = workspace.projects[0];
   const path = "/api/projects/" + project.id;
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
+  await projectTab(page, "Struktur");
   await expect(page.getByRole("heading", { name: "Gebäude und Anlagen" })).toBeVisible();
   const demo = page.getByRole("link", { name: "Demo-Heizung", exact: true });
   await demo.focus();
@@ -107,20 +108,20 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await form.getByLabel("Gebäude", { exact: true }).selectOption({ label: "Haus Süd" });
   await form.getByRole("button", { name: "Speichern" }).click();
   await expect(row("Schrank Mitte")).toContainText("Haus Süd");
-  await page.getByRole("button", { name: "Historie", exact: true }).click();
+  await projectTab(page, "Historie");
   await page.getByText("Schrank Mitte · Erstellt · Revision 1", { exact: true }).click();
   await page.getByRole("button", { name: "Diesen Stand wiederherstellen" }).click();
   await page.getByRole("button", { name: "Wiederherstellung bestätigen" }).click();
   await expect(
     page.getByText("Schrank Mitte · Wiederhergestellt · Revision 3", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Projektstruktur", exact: true }).click();
+  await projectTab(page, "Struktur");
   await expect(row("Schrank Mitte")).toContainText("Haus Nord");
   await add(page, "controller", "DDC-1", { label: "Schaltschrank", name: "Schrank Mitte" });
   await add(page, "system", "Heizung", { label: "SPS-Controller", name: "DDC-1" });
   await expect(page.getByRole("navigation", { name: "Anlagenpfad" })).toContainText("Haus Nord");
   await expect(page.getByRole("link", { name: "Feldgeräte und BACnet öffnen" })).toBeVisible();
-  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
+  await sidebarLink(page, "Kataloge & Alarme");
   await add(page, "system_part", "Wärmeerzeugung", undefined, true);
   await add(
     page,
@@ -129,7 +130,8 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
     { label: "Anlagenteil", name: "Wärmeerzeugung" },
     true,
   );
-  await page.getByRole("button", { name: "Gerätezuordnungen", exact: true }).click();
+  await sidebarLink(page, "Anlagenstruktur");
+  await projectTab(page, "Gerätezuordnungen");
   await page.getByRole("button", { name: "Zuordnungen für T01 bearbeiten" }).click();
   const mapping = page.getByRole("form", { name: "Gerät zuordnen" });
   await mapping.getByLabel("Anlage", { exact: true }).selectOption({ label: "Heizung" });
@@ -138,11 +140,11 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await expect(page.getByRole("listitem").filter({ hasText: "T01" })).toContainText(
     "Temperaturfühler",
   );
-  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
+  await sidebarLink(page, "Kataloge & Alarme");
   await page.getByRole("button", { name: "Temperaturfühler löschen" }).click();
   await page.getByRole("button", { name: "Endgültig löschen" }).click();
   await expect(page.getByRole("status")).toContainText(/verwendet/);
-  await page.getByRole("button", { name: "Objektvorlagen", exact: true }).click();
+  await sidebarLink(page, "Objektvorlagen");
   await page.getByRole("button", { name: "Vorlage erfassen" }).click();
   const template = page.getByRole("form", { name: "Objektvorlage bearbeiten" });
   await template.getByLabel("Quellgerät").selectOption({ label: "T01 · Raumtemperatur" });
@@ -153,7 +155,7 @@ test("verschiebt Anlagenbestandteile, ordnet Geräte zu und übernimmt Vorlagen 
   await template.getByLabel("Kennzeichen des neuen Feldgeräts").fill("T02");
   await template.getByRole("button", { name: "Gerät aus Vorlage erstellen" }).click();
   await expect(template).toHaveCount(0);
-  await page.getByRole("button", { name: "Gerätezuordnungen", exact: true }).click();
+  await projectTab(page, "Gerätezuordnungen");
   await expect(page.getByRole("listitem").filter({ hasText: "T02" })).toContainText(
     "Temperaturfühler",
   );

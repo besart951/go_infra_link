@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { sidebarLink } from "./navigation";
 
 test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft am BACnet-Objekt", async ({
   page,
@@ -11,8 +12,7 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await page.goto("/");
   const signed = await signIn(page, "schema-" + info.project.name + "@example.test", password);
   const path = "/api/projects/" + signed.projectId;
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Kataloge", exact: true }).click();
+  await sidebarLink(page, "Kataloge & Alarme");
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function item(kind: string, name: string) {
     await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
@@ -54,7 +54,7 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await page.getByRole("button", { name: "Heizgrenze bearbeiten" }).click();
   await expect(form.getByLabel("Prüfregeln (JSON)")).toHaveValue(/-9007199254740993/);
   await form.getByRole("button", { name: "Abbrechen", exact: true }).click();
-  await page.getByRole("link", { name: "Feldgeräte & BACnet" }).click();
+  await page.goto("/workspace?project=" + signed.projectId);
   await page.getByLabel("Weitere Felder").check();
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parent = initial.rows.find((r: { kind: string }) => r.kind === "bacnet").parentId;

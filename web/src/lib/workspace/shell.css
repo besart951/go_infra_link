@@ -327,6 +327,7 @@
 
 .infra-project-tabs a,
 .infra-project-tabs button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 2.5rem;
@@ -344,9 +345,15 @@
 }
 
 .infra-project-tabs [aria-current="page"] {
-  border-color: var(--primary-text);
   color: var(--foreground);
-  font-weight: 600;
+}
+
+/* A pseudo-element underline survives forced colours and does not shift the row. */
+.infra-project-tabs [aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  border-block-end: 2px solid var(--primary-text);
 }
 
 .infra-project-tabs :is(a, button):hover {

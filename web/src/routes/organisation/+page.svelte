@@ -10,6 +10,7 @@
   import Teams from "$lib/organization/Teams.svelte";
   import Roles from "$lib/organization/Roles.svelte";
   import ProjectAccess from "$lib/organization/ProjectAccess.svelte";
+  import { projectHref } from "$lib/workspace/navigation";
   const areas = { teams: "Teams", roles: "Firmenrollen & Phasen", access: "Projektzugriff" };
   let area = $state<keyof typeof areas>("teams");
   let session = $state<Organization>();
@@ -17,7 +18,15 @@
   onMount(() => {
     const query = new URLSearchParams(location.search);
     if (query.get("bereich") === "rollen") area = "roles";
-    if (query.get("bereich") === "projekt") area = "access";
+    if (query.get("bereich") === "projekt") {
+      // Project access moved to the participants tab of the project.
+      const project = query.get("project");
+      if (project) {
+        window.location.replace(projectHref(project, "participants"));
+        return;
+      }
+      area = "access";
+    }
     session = new Organization(query.get("project") ?? "");
     void session.load();
   });

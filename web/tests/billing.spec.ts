@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { projectTab } from "./navigation";
 
 async function checkout(page: Page, company: string, email: string, plan: string) {
   await page.goto("/workspace");
@@ -72,6 +73,7 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
   await page.getByRole("button", { name: "Entwurf speichern" }).click();
   await expect(page.getByText("Gespeichert.", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Feldgeräte" })).toBeVisible();
+  await projectTab(page, "Beteiligte");
   await page.getByLabel("E-Mail-Adresse (erforderlich)").fill(editorEmail);
   await page.getByLabel("Zugriff auf das Projekt").selectOption("editor");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
@@ -89,6 +91,7 @@ test("bezahlt Starter nach Fehlzahlung und bearbeitet das freigeschaltete Projek
       .getByRole("textbox", { name: "Name", exact: true });
     await expect(name).toHaveValue("Aussenfühler");
     await expect(colleague.getByText("Live verbunden", { exact: true })).toBeVisible();
+    await projectTab(page, "Feldgeräte");
     await name.fill("Aussenfühler West");
     await name.press("Enter");
     await colleague.getByRole("button", { name: "Entwurf speichern" }).click();
