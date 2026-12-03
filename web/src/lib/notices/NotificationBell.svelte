@@ -5,17 +5,23 @@
   const popoverId = $props.id();
   let inbox = $state.raw<Inbox>({ unread: 0, notices: [] });
   let failed = $state(false);
+  let opened = $state(false);
+  let request = 0;
   let label = $derived(inbox.unread ? `Benachrichtigungen, ${inbox.unread} ungelesen` : "Benachrichtigungen");
   let latest = $derived(inbox.notices.slice(0, 10));
   const formatDate = (text: string) =>
     new Intl.DateTimeFormat("de-CH", { dateStyle: "short", timeStyle: "short" }).format(new Date(text));
 
+  // Only the newest answer counts; poll and opening the panel can overlap.
   async function load(signal?: AbortSignal) {
+    const current = ++request;
     try {
-      inbox = await readInbox(signal);
+      const next = await readInbox(signal);
+      if (current !== request) return;
+      inbox = next;
       failed = false;
     } catch {
-      if (!signal?.aborted) failed = true;
+      if (!signal?.aborted && current === request) failed = true;
     }
   }
 
@@ -43,11 +49,16 @@
   <Bell size={17} aria-hidden="true" />
   {#if inbox.unread}<span class="notification-count" aria-hidden="true">{inbox.unread > 99 ? "99+" : inbox.unread}</span>{/if}
 </button>
-<div id={popoverId} class="notification-panel" popover aria-label="Benachrichtigungen" ontoggle={(event) => event.newState === "open" && load()}>
-  <p class="notification-title">Benachrichtigungen</p>
-  {#if failed}<p class="notification-empty">Die Benachrichtigungen konnten nicht geladen werden.</p>
-  {:else if !latest.length}<p class="notification-empty">Keine Benachrichtigungen.</p>
-  {:else}
+<div id={popoverId} class="notification-panel" popover role="dialog" aria-labelledby={popoverId + "-title"}
+  ontoggle={(event) => {
+    opened = event.newState === "open";
+    if (opened) void load();
+  }}>
+  <p class="notification-title" id={popoverId + "-title"}>Benachrichtigungen</p>
+  <!-- The list renders only while open, so the page holds each notice once. -->
+  {#if opened && failed}<p class="notification-empty">Die Benachrichtigungen konnten nicht geladen werden.</p>
+  {:else if opened && !latest.length}<p class="notification-empty">Keine Benachrichtigungen.</p>
+  {:else if opened}
     <ul>
       {#each latest as item (item.id)}
         {@const href = noticeHref(item)}
@@ -90,13 +101,17 @@
     max-block-size: min(28rem, 80dvh);
     overflow: auto;
     overscroll-behavior: contain;
-    margin: 4px 0 0;
     padding: 0;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
     color: var(--foreground);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  }
+  @supports (position-area: block-end) {
+    .notification-panel {
+      margin: 4px 0 0;
+    }
   }
   .notification-title {
     margin: 0;

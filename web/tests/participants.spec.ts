@@ -69,12 +69,18 @@ test("zeigt Anwesende mit Ort und entfernt sie nach Entzug des Zugriffs", async 
 
     // A former member keeps the notice but cannot follow it into the project.
     await guest.goto("/benachrichtigungen");
-    await expect(guest.getByText("Sie wurden zum Projekt hinzugefügt")).toBeVisible();
-    await expect(guest.getByText("Kein Zugriff mehr auf dieses Projekt")).toBeVisible();
+    await expect(
+      guest.getByRole("main").getByText("Sie wurden zum Projekt hinzugefügt"),
+    ).toBeVisible();
+    await expect(
+      guest.getByRole("main").getByText("Kein Zugriff mehr auf dieses Projekt"),
+    ).toBeVisible();
     await expect(guest.getByRole("link", { name: project.name })).toHaveCount(0);
 
     await owner.goto("/benachrichtigungen");
-    await expect(owner.getByText(guestEmail + " hat die Einladung angenommen")).toBeVisible();
+    await expect(
+      owner.getByRole("main").getByText(guestEmail + " hat die Einladung angenommen"),
+    ).toBeVisible();
     await expect(owner.getByRole("main").getByRole("link", { name: project.name })).toBeVisible();
     await owner.getByRole("button", { name: "Alle als gelesen markieren" }).click();
     await expect(

@@ -21,7 +21,7 @@ type Signals struct {
 func Check(ctx context.Context, q Query) (Signals, error) {
 	var s Signals
 	err := q.QueryRow(ctx, `SELECT
- (SELECT count(*) FROM editor_presence p WHERE p.expires_at>now() AND EXISTS(SELECT 1 FROM editor_changes e WHERE e.tenant_id=p.tenant_id AND e.project_id=p.project_id AND e.cursor>p.delivered_cursor AND e.occurred_at<now()-interval '8 seconds')),
+ (SELECT count(*) FROM editor_presence p WHERE p.expires_at>now() AND (p.location IS NULL OR p.location NOT LIKE 'tab:%') AND EXISTS(SELECT 1 FROM editor_changes e WHERE e.tenant_id=p.tenant_id AND e.project_id=p.project_id AND e.cursor>p.delivered_cursor AND e.occurred_at<now()-interval '8 seconds')),
  (SELECT count(*) FROM project_jobs WHERE status='queued' AND created_at<now()-interval '5 minutes'),
  (SELECT count(*) FROM project_jobs WHERE status='failed' AND finished_at>now()-interval '1 hour'),
  (SELECT count(*) FROM project_jobs WHERE status='running' AND lease_until<now()),

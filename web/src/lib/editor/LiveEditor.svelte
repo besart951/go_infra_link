@@ -172,7 +172,7 @@
     </div>
     <div class="editor-toolbar editor-view-options">
       <button type="button" class="secondary editor-view-button" popovertarget="editor-view">Ansicht</button>
-      <div id="editor-view" class="editor-view-menu" popover aria-label="Spalten">
+      <div id="editor-view" class="editor-view-menu" popover role="group" aria-label="Spalten">
         <label><input type="checkbox" bind:checked={showDetails} onchange={(event) => {
           remember("details", event.currentTarget.checked);
           if (event.currentTarget.checked) void session.loadDeviceDetails();

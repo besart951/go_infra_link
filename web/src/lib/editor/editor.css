@@ -323,13 +323,17 @@
   position-anchor: --editor-view;
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline;
-  margin: 4px 0 0;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--foreground);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+@supports (position-area: block-end) {
+  .editor-view-menu {
+    margin: 4px 0 0;
+  }
 }
 .editor-view-menu:popover-open {
   display: grid;

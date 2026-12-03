@@ -751,19 +751,28 @@ export class ProjectSession {
     return ((await response.json()) as { numbers: number[] }).numbers;
   }
 
-  /** Numbers already held by unsaved device drafts in the same placement. */
-  draftNumbers(systemId: string, partId: string, apparatId: string) {
-    return new Set(
-      this.creates
-        .filter(
-          (item) =>
-            item.kind === "device" &&
-            item.systemId === systemId &&
-            item.values.systemPartId === partId &&
-            item.values.apparatId === apparatId,
-        )
-        .map((item) => Number(item.values.number)),
-    );
+  /** Numbers held by unsaved drafts in the same placement, new rows and edited rows alike. */
+  draftNumbers(systemId: string, partId: string, apparatId: string, except: string[] = []) {
+    const numbers = this.creates
+      .filter(
+        (item) =>
+          item.kind === "device" &&
+          item.systemId === systemId &&
+          item.values.systemPartId === partId &&
+          item.values.apparatId === apparatId,
+      )
+      .map((item) => Number(item.values.number));
+    for (const [id, draft] of Object.entries(this.drafts)) {
+      const row = this.rows.find((item) => item.id === id);
+      if (!row || row.kind !== "device" || except.includes(id) || draft.delete) continue;
+      if (
+        this.systemOf(row)?.id === systemId &&
+        this.value(row, "systemPartId") === partId &&
+        this.value(row, "apparatId") === apparatId
+      )
+        numbers.push(Number(this.value(row, "number")));
+    }
+    return new Set(numbers);
   }
 
   async templateBody(template: Template) {

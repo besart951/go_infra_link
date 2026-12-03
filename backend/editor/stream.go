@@ -92,14 +92,14 @@ func (s Store) poll(ctx context.Context, token, project string, after int64, con
 // recently renewed connection. Only sessions that still see the project count.
 func present(ctx context.Context, tx pgx.Tx, tenant, project string) ([]Person, error) {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (i.id) i.id::text,i.email,coalesce(e.location,''),
-     coalesce(device_designation(r.tenant_id,r.id),r.fields->>'name','')
+     coalesce(device_designation(r.tenant_id,r.id),r.fields->>'designation',r.fields->>'name','')
    FROM editor_presence e
    JOIN sessions s ON s.token_hash=e.session_hash AND s.tenant_id=e.tenant_id
    JOIN project_access a ON (a.tenant_id,a.project_id,a.person_id)=(e.tenant_id,e.project_id,s.person_id)
    JOIN identities i ON i.id=s.person_id
-   LEFT JOIN editor_rows r ON e.location LIKE 'device:%' AND r.tenant_id=e.tenant_id AND r.project_id=e.project_id AND r.id::text=substr(e.location,8)
+   LEFT JOIN project_editor_rows r ON e.location LIKE 'device:%' AND r.tenant_id=e.tenant_id AND r.project_id=e.project_id AND r.id::text=substr(e.location,8)
    WHERE e.tenant_id=$1 AND e.project_id=$2 AND e.expires_at>now() AND s.expires_at>now()
-   ORDER BY i.id,e.expires_at DESC LIMIT 200`, tenant, project)
+   ORDER BY i.id,e.location LIKE 'tab:%',e.expires_at DESC LIMIT 200`, tenant, project)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,8 @@ func (s Store) Beat(ctx context.Context, token, project, section string) ([]Pers
 			return err
 		}
 		key := access.Digest(token)
-		if _, err = tx.Exec(ctx, "DELETE FROM editor_presence WHERE (tenant_id=$1 AND project_id=$2 AND session_hash=$3 AND location LIKE 'tab:%') OR expires_at<now()", a.Tenant, project, key); err != nil {
+		// Only this session's own tab rows; expired stream rows are left to poll, which re-creates them.
+		if _, err = tx.Exec(ctx, "DELETE FROM editor_presence WHERE tenant_id=$1 AND project_id=$2 AND session_hash=$3 AND location LIKE 'tab:%'", a.Tenant, project, key); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO editor_presence(tenant_id,project_id,session_hash,expires_at,location) VALUES($1,$2,$3,now()+interval '20 seconds',$4)", a.Tenant, project, key, "tab:"+section); err != nil {

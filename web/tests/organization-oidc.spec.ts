@@ -91,7 +91,10 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
       "Zusätzlich benötigte Bearbeitungssitze: 1",
     );
     await dialog.getByRole("button", { name: "Zuordnung speichern" }).click();
-    const participant = page.getByRole("listitem").filter({ hasText: guestEmail });
+    const participant = page
+      .getByRole("region", { name: "Projektbeteiligte" })
+      .getByRole("listitem")
+      .filter({ hasText: guestEmail });
     await expect(participant).toContainText("Bearbeiten · Fachleitung");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport!.width,

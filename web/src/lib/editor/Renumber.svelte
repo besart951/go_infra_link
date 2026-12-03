@@ -45,10 +45,16 @@
     message = "";
     open = true;
   }
+  // Any change of the inputs drops the plan and an answer still on its way.
+  function invalidate() {
+    request++;
+    loading = false;
+    plan = [];
+  }
   function pick(key: string) {
+    invalidate();
     groupKey = key;
     chosen = groups.find((item) => item.key === key)?.rows.map((row) => row.id) ?? [];
-    plan = [];
   }
 
   // New numbers: free numbers on the server plus the numbers the chosen devices
@@ -60,9 +66,12 @@
     message = "";
     try {
       const rows = group.rows.filter((row) => chosen.includes(row.id));
-      const free = await session.freeNumbers(group.systemId, group.partId, group.apparatId, start, Math.min(99, rows.length));
-      const taken = session.draftNumbers(group.systemId, group.partId, group.apparatId);
-      const released = rows.map((row) => Number(session.value(row, "number"))).filter((n) => n >= start);
+      const taken = session.draftNumbers(group.systemId, group.partId, group.apparatId, chosen);
+      const free = await session.freeNumbers(group.systemId, group.partId, group.apparatId, start, Math.min(99, rows.length + taken.size));
+      // Saved numbers count as taken on the server; the chosen rows release them.
+      const released = rows
+        .flatMap((row) => [Number(row.values.number), Number(session.value(row, "number"))])
+        .filter((n) => n >= start);
       const candidates = [...new Set([...free, ...released])].filter((n) => !taken.has(n) && n <= 99).sort((a, b) => a - b);
       if (current !== request) return;
       if (candidates.length < rows.length) {
@@ -101,13 +110,13 @@
         <fieldset class="renumber-devices">
           <legend>Geräte auf dieser Seite</legend>
           {#each group.rows as row (row.id)}
-            <label><input type="checkbox" value={row.id} bind:group={chosen} onchange={() => (plan = [])} />
+            <label><input type="checkbox" value={row.id} bind:group={chosen} onchange={invalidate} />
               <span class="technical">{session.designation(row) || session.value(row, "name")}</span></label>
           {/each}
         </fieldset>
       {/if}
       <label for="renumber-start">Startnummer</label>
-      <input id="renumber-start" type="number" min="1" max="99" bind:value={start} oninput={() => (plan = [])} required aria-describedby="renumber-hint" />
+      <input id="renumber-start" type="number" min="1" max="99" bind:value={start} oninput={invalidate} required aria-describedby="renumber-hint" />
       <p class="hint" id="renumber-hint">Fortlaufend ab der Startnummer, belegte Nummern werden übersprungen.</p>
       <button class="secondary" type="button" disabled={loading || !chosen.length} onclick={preview}>Vorschau</button>
       {#if plan.length}
