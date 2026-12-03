@@ -86,6 +86,22 @@ func TestEditorBatchAddressSwapRollbackAndReplay(t *testing.T) {
 	if err != nil || after.Cursor != initial.Cursor+8 || len(after.Rows) != len(initial.Rows)+1 {
 		t.Fatalf("journal or row count: %+v, %v", after, err)
 	}
+
+	// Deleting the device removes its remaining BACnet objects in the same batch.
+	child, err := s.SaveBatch(ctx, token, ws.ProjectID, Batch{OperationID: "00000000-0000-4000-8000-000000000008", Creates: []NewDraft{
+		{DraftID: "draft-00000000-0000-4000-8000-000000000009", Kind: "bacnet", ParentID: device.ID, Values: map[string]string{"fixedText": "Rest", "softwareType": "AI", "softwareNumber": "9"}},
+	}})
+	if err != nil || len(child.Changes) != 1 {
+		t.Fatalf("child: %+v, %v", child, err)
+	}
+	gone, err := s.SaveBatch(ctx, token, ws.ProjectID, Batch{OperationID: "00000000-0000-4000-8000-000000000010", Rows: []RowDraft{{ID: device.ID, ExpectedRevision: device.Revision, Delete: true}}})
+	if err != nil || len(gone.Changes) != 2 || gone.Changes[1].Row.ID != device.ID || gone.Changes[1].Row.Values[deletedField] != "true" {
+		t.Fatalf("device delete: %+v, %v", gone, err)
+	}
+	final, err := s.Snapshot(ctx, token, ws.ProjectID)
+	if err != nil || len(final.Rows) != len(initial.Rows) {
+		t.Fatalf("rows after device delete: %d, %v", len(final.Rows), err)
+	}
 }
 
 func editorTestSession(t *testing.T, accounts access.Store) (string, access.Workspace) {

@@ -24,7 +24,7 @@ staticClients:
       - "$INFRALINK_PUBLIC_ORIGIN/api/auth/callback"
 staticPasswords:
 YAML
-for name in alice bob chris reader alice-desktop bob-desktop alice-touch bob-touch live-{owner,editor,reader,foreign}-{desktop,touch} paid-{owner,editor}-{desktop,touch} org-{owner,member}-{desktop,touch} schema-{desktop,touch} catalog-{desktop,touch} ga-{desktop,touch} structure-{desktop,touch} stammdaten-{desktop,touch} raster-{desktop,touch} vorlagen-{desktop,touch} projekte-{desktop,touch} excel-{desktop,touch} team-{desktop,touch} team-guest-{desktop,touch} erzeugen-{desktop,touch}; do
+for name in alice bob chris reader alice-desktop bob-desktop alice-touch bob-touch live-{owner,editor,reader,foreign}-{desktop,touch} paid-{owner,editor}-{desktop,touch} org-{owner,member}-{desktop,touch} schema-{desktop,touch} catalog-{desktop,touch} ga-{desktop,touch} structure-{desktop,touch} stammdaten-{desktop,touch} raster-{desktop,touch} vorlagen-{desktop,touch} projekte-{desktop,touch} excel-{desktop,touch} team-{desktop,touch} team-guest-{desktop,touch} tabelle-{desktop,touch} erzeugen-{desktop,touch}; do
   cat >> "$workspace/dex.yaml" <<YAML
   - email: $name@example.test
     hash: '$password_hash'

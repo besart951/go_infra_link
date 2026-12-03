@@ -644,7 +644,8 @@ export class ProjectSession {
   remove(row: EditorRow) {
     if (!this.canWrite || this.locked) return;
     if (row.revision === 0) this.reset(row);
-    else if (row.kind === "bacnet") {
+    else {
+      // A device is deleted together with its BACnet objects when the draft is saved.
       const draft = this.drafts[row.id];
       this.drafts = {
         ...this.drafts,
@@ -677,6 +678,48 @@ export class ProjectSession {
     } else delete next[row.id];
     this.drafts = next;
     if (!next[row.id] && this.serverConflict === row.id) this.serverConflict = "";
+  }
+
+  /** Sets one field to the same value on several rows, as one set of drafts. */
+  stageMany(rows: EditorRow[], field: Field, value: string) {
+    for (const row of rows) this.stage(row, field, value);
+  }
+
+  /** The pending changes, for the review list: changed fields with before and after. */
+  pendingChanges() {
+    const out: {
+      row: EditorRow;
+      created: boolean;
+      deleted: boolean;
+      fields: { field: Field; before: string; after: string }[];
+    }[] = [];
+    for (const [id, draft] of Object.entries(this.drafts)) {
+      const row = this.rows.find((item) => item.id === id);
+      if (!row) continue;
+      out.push({
+        row,
+        created: false,
+        deleted: draft.delete,
+        fields: (Object.keys(draft.values) as Field[]).map((field) => ({
+          field,
+          before: row.values[field] ?? "",
+          after: draft.values[field] ?? "",
+        })),
+      });
+    }
+    for (const item of this.creates) {
+      const row = this.displayed.find((entry) => entry.id === item.draftId);
+      if (!row) continue;
+      out.push({
+        row,
+        created: true,
+        deleted: false,
+        fields: (Object.keys(item.values) as Field[])
+          .filter((field) => item.values[field])
+          .map((field) => ({ field, before: "", after: item.values[field] ?? "" })),
+      });
+    }
+    return out;
   }
 
   /** Settles one conflicting field: keep the server value or keep my draft. */

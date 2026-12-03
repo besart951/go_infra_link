@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import AlarmCell from "./AlarmCell.svelte";
+  import { gridKey } from "./grid-keys";
   import { catalogueFields, hardwareTypes, inputMode, objectTypes, type EditorRow, type Field } from "./model";
   import type { ProjectSession } from "./session.svelte";
 
@@ -37,6 +38,11 @@
   }
 
   function keydown(event: KeyboardEvent) {
+    // Moving between cells works for readers as well.
+    if (gridKey(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.isComposing || inactive || !(event.target instanceof HTMLElement)) return;
     if (event.key === "Escape" && changed) {
       event.preventDefault();
@@ -49,19 +55,6 @@
         .filter((input) => input.closest("table") === table && input.getClientRects().length);
       const index = fields.indexOf(event.target);
       const next = fields[index + 1];
-      if (index >= 0 && next) {
-        event.preventDefault();
-        next.focus();
-      }
-    }
-    if (event.key === "Enter" && event.target.matches("input")) {
-      event.preventDefault();
-      event.target.closest("tr")?.nextElementSibling?.querySelector<HTMLElement>('[data-editor-field="' + field + '"]')?.focus();
-    }
-    if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-      const inputs = Array.from(event.target.closest("tr")?.querySelectorAll<HTMLElement>("[data-editor-field]:not(:disabled, [readonly])") ?? []);
-      const index = inputs.indexOf(event.target);
-      const next = inputs[index + (event.key === "ArrowLeft" ? -1 : 1)];
       if (index >= 0 && next) {
         event.preventDefault();
         next.focus();
