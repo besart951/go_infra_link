@@ -5,7 +5,6 @@
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import Copy from "@lucide/svelte/icons/copy";
   import History from "@lucide/svelte/icons/history";
-  import Bell from "@lucide/svelte/icons/bell";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import ClipboardList from "@lucide/svelte/icons/clipboard-list";
   import ClipboardCheck from "@lucide/svelte/icons/clipboard-check";
@@ -20,10 +19,11 @@
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Users from "@lucide/svelte/icons/users";
   import { logout, WorkspaceError, type Workspace } from "./api";
+  import NotificationBell from "$lib/notices/NotificationBell.svelte";
   import type { PlanningArea } from "./navigation";
   import "./shell.css";
 
-  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles" | "catalogs" | "alarms" | "templates";
+  type Area = "editor" | "planning" | "jobs" | "teams" | "roles" | "access" | "profiles" | "catalogs" | "alarms" | "templates" | "notices";
   let {
     area, title, workspace, projectId = "", projectName, section = "structure", onSignOut, pending = false, children,
   }: {
@@ -191,10 +191,10 @@
         <li class="infra-crumb-current"><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">{title}</span></li>
       </ol>
     </nav>
-    {#if projectId}
+    {#if workspace}
       <div class="infra-header-tools">
-        <a class="infra-icon-button" href={jobsHref} aria-label="Aufträge" title="Aufträge"><ClipboardList size={17} aria-hidden="true" /></a>
-        <a class="infra-icon-button" href={jobsHref + "#mitteilungen"} aria-label="Benachrichtigungen" title="Benachrichtigungen"><Bell size={17} aria-hidden="true" /></a>
+        {#if projectId}<a class="infra-icon-button" href={jobsHref} aria-label="Aufträge" title="Aufträge"><ClipboardList size={17} aria-hidden="true" /></a>{/if}
+        <NotificationBell />
       </div>
     {/if}
     {#if compact.current}{@render account()}{/if}

@@ -35,7 +35,7 @@ type table struct {
 
 const own = "tenant_id=$1"
 const orderScope = "order_id IN (SELECT id FROM billing_orders WHERE tenant_id=$1)"
-const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_history WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_commands WHERE tenant_id=$1 UNION SELECT actor_id FROM company_template_versions WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1 UNION SELECT actor_id FROM organization_audit WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_batch_receipts WHERE tenant_id=$1)`
+const participants = `id IN (SELECT person_id FROM memberships WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_changes WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_history WHERE tenant_id=$1 UNION SELECT actor_id FROM project_jobs WHERE tenant_id=$1 UNION SELECT actor_id FROM planning_commands WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_history WHERE tenant_id=$1 UNION SELECT actor_id FROM catalog_commands WHERE tenant_id=$1 UNION SELECT actor_id FROM company_template_versions WHERE tenant_id=$1 UNION SELECT claimed_by FROM customer_starts WHERE tenant_id=$1 UNION SELECT person_id FROM edit_seats WHERE tenant_id=$1 UNION SELECT actor_id FROM organization_audit WHERE tenant_id=$1 UNION SELECT actor_id FROM editor_batch_receipts WHERE tenant_id=$1 UNION SELECT person_id FROM notifications WHERE tenant_id=$1)`
 
 var tables = []table{
 	{"tenants", "id=$1", []string{"migration_frozen"}}, {"identities", participants, []string{"email"}}, {"projects", own, nil}, {"memberships", own, nil}, {"project_members", own, nil}, {"phase_grants", own, nil},
@@ -45,7 +45,7 @@ var tables = []table{
 	{"fixture_subscriptions", orderScope, nil}, {"fixture_invoices", orderScope, nil}, {"fixture_commands", orderScope, nil},
 	{"planning_catalog", own, nil}, {"catalog_history", own, nil}, {"catalog_commands", own, nil}, {"facility_nodes", own, nil}, {"facility_links", own, nil}, {"device_assignments", own, nil}, {"device_project_overrides", own, nil}, {"editor_invalidations", own, nil}, {"planning_history", own, nil},
 	{"company_templates", own, nil}, {"company_template_versions", own, nil}, {"project_templates", own, nil}, {"template_versions", own, nil}, {"template_origins", own, nil}, {"planning_commands", own, nil}, {"project_jobs", own, []string{"session_hash"}},
-	{"job_notifications", "job_id IN (SELECT id FROM project_jobs WHERE tenant_id=$1)", nil}, {"copied_devices", own, nil},
+	{"job_notifications", "job_id IN (SELECT id FROM project_jobs WHERE tenant_id=$1)", nil}, {"copied_devices", own, nil}, {"notifications", own, nil},
 }
 
 func checksum(b Bundle) (string, error) {
@@ -203,6 +203,10 @@ func Import(ctx context.Context, pool *pgxpool.Pool, tenant string, b Bundle, ba
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,7182))", tenant); err != nil {
+			return err
+		}
+		// Restored rows carry their own notifications; triggers must not add more.
+		if _, err := tx.Exec(ctx, "SELECT set_config('infralink.restoring','on',true)"); err != nil {
 			return err
 		}
 		var exists bool

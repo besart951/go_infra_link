@@ -20,6 +20,7 @@ import (
 	"github.com/besart951/go_infra_link/backend/db"
 	"github.com/besart951/go_infra_link/backend/editor"
 	"github.com/besart951/go_infra_link/backend/jobs"
+	"github.com/besart951/go_infra_link/backend/notices"
 	"github.com/besart951/go_infra_link/backend/organization"
 	"github.com/besart951/go_infra_link/backend/planning"
 	"github.com/besart951/go_infra_link/backend/profiles"
@@ -127,6 +128,7 @@ func run(ctx context.Context) error {
 	planning.Store{Pool: pool}.TemplateRoutes(mux, identity)
 	profiles.Store{Pool: pool}.Routes(mux, identity)
 	jobs.Store{Pool: pool}.Routes(mux, identity)
+	notices.Store{Pool: pool}.Routes(mux, identity)
 	server := http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")

@@ -236,7 +236,21 @@ func projectScope(ctx context.Context, tx pgx.Tx, key []byte, project string, ch
 
 // TenantScope authorizes a company-level request. The browser names the tenant
 // it shows, so a stale tab cannot act on a company selected in another tab.
+// SessionScope authorizes the person in the company selected by the session.
+func SessionScope(ctx context.Context, tx pgx.Tx, token string) (Actor, error) {
+	return companyScope(ctx, tx, token, "")
+}
+
+// TenantScope authorizes a company action. The tenant the client names must be
+// the session's company.
 func TenantScope(ctx context.Context, tx pgx.Tx, token, tenant string) (Actor, error) {
+	if tenant == "" {
+		return Actor{}, ErrDenied
+	}
+	return companyScope(ctx, tx, token, tenant)
+}
+
+func companyScope(ctx context.Context, tx pgx.Tx, token, tenant string) (Actor, error) {
 	var actor Actor
 	err := tx.QueryRow(ctx, `SELECT person_id::text,coalesce(tenant_id::text,'') FROM sessions
   WHERE token_hash=$1 AND expires_at>clock_timestamp() FOR SHARE`, Digest(token)).Scan(&actor.Person, &actor.Tenant)
@@ -246,7 +260,7 @@ func TenantScope(ctx context.Context, tx pgx.Tx, token, tenant string) (Actor, e
 	if err != nil {
 		return actor, err
 	}
-	if actor.Tenant == "" || actor.Tenant != tenant {
+	if actor.Tenant == "" || tenant != "" && actor.Tenant != tenant {
 		return actor, ErrDenied
 	}
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,7301))", actor.Tenant); err != nil {

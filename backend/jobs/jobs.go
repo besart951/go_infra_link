@@ -252,7 +252,12 @@ func (s Store) finish(ctx context.Context, c claim) error {
 			return errors.New("job lease expired")
 		}
 		if status == "completed" {
-			_, err = tx.Exec(ctx, "INSERT INTO job_notifications(job_id,recipient) VALUES($1,$2) ON CONFLICT DO NOTHING", c.ID, person)
+			if _, err = tx.Exec(ctx, "INSERT INTO job_notifications(job_id,recipient) VALUES($1,$2) ON CONFLICT DO NOTHING", c.ID, person); err != nil {
+				return err
+			}
+		}
+		if status == "completed" || status == "failed" {
+			_, err = tx.Exec(ctx, "INSERT INTO notifications(tenant_id,person_id,project_id,kind,subject) VALUES($1,$2,$3,$4,$5)", tenant, person, project, "job."+status, req.Kind)
 		}
 		return err
 	})
