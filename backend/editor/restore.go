@@ -76,9 +76,9 @@ func RestoreTx(ctx context.Context, tx pgx.Tx, token, project string, entry, exp
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		if desired.Kind == "bacnet" {
-			return out, Invalid{"softwareNumber"}
+			return out, Invalid{Field: "softwareNumber", Reason: "duplicate"}
 		}
-		return out, Invalid{"designation"}
+		return out, Invalid{Field: "designation", Reason: "duplicate"}
 	}
 	if err != nil {
 		return out, err

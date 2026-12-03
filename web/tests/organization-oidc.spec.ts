@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { projectTab, sidebarLink } from "./navigation";
 
 async function navigate(page: Page, name: string) {
   const target = page
@@ -27,6 +28,7 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
     await page.goto("/");
     const owner = await signIn(page, ownerEmail, password);
     const project = owner.projects.find((item) => item.role === "owner")!;
+    await projectTab(page, "Beteiligte");
     await page.getByLabel("E-Mail-Adresse").fill(guestEmail);
     await page.getByLabel("Zugriff auf das Projekt").selectOption("reader");
     await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
@@ -64,13 +66,12 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
     await dialog.getByRole("button", { name: "Speichern" }).click();
     await expect(page.getByText("Inbetriebnahme · Bearbeiten")).toBeVisible();
 
-    await navigate(page, "Projektzugriff");
-    await page.getByRole("button", { name: "Projektphase ändern" }).click();
-    await dialog
-      .getByRole("combobox", { name: "Projektphase", exact: true })
-      .selectOption({ label: "Inbetriebnahme" });
-    await dialog.getByRole("button", { name: "Speichern" }).click();
-    await expect(dialog).toHaveCount(0);
+    await sidebarLink(page, project.name);
+    await projectTab(page, "Einstellungen");
+    await page.getByLabel("Aktive Projektphase").selectOption({ label: "Inbetriebnahme" });
+    await page.getByRole("button", { name: "Phase speichern" }).click();
+    await expect(page.getByText("Projektphase gespeichert.")).toBeVisible();
+    await projectTab(page, "Beteiligte");
     await page.getByRole("button", { name: "Person oder Team zuordnen" }).click();
     await dialog
       .getByRole("combobox", { name: "Zuordnung für", exact: true })
@@ -90,7 +91,10 @@ test("verwaltet Team und Phasenrechte und ordnet das Team nach Sitzvorschau zu",
       "Zusätzlich benötigte Bearbeitungssitze: 1",
     );
     await dialog.getByRole("button", { name: "Zuordnung speichern" }).click();
-    const participant = page.getByRole("listitem").filter({ hasText: guestEmail });
+    const participant = page
+      .getByRole("region", { name: "Projektbeteiligte" })
+      .getByRole("listitem")
+      .filter({ hasText: guestEmail });
     await expect(participant).toContainText("Bearbeiten · Fachleitung");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport!.width,

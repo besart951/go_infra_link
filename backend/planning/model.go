@@ -50,16 +50,26 @@ type Entry struct {
 type Assignment struct {
 	Device   string `json:"deviceId"`
 	System   string `json:"systemId"`
-	Type     string `json:"typeId"`
 	Alarm    string `json:"alarmId"`
 	Revision int64  `json:"revision"`
 }
 type Template struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Version int    `json:"version"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Version       int    `json:"version"`
+	Source        string `json:"sourceId"`
+	SourceVersion int    `json:"sourceVersion"`
 }
+
+// ProjectInfo carries what the project settings need.
+type ProjectInfo struct {
+	Name      string `json:"name"`
+	Revision  int64  `json:"revision"`
+	CanManage bool   `json:"canManage"`
+}
+
 type State struct {
+	Project     ProjectInfo  `json:"project"`
 	DeviceLinks []DeviceLink `json:"deviceLinks"`
 	CanManage   bool         `json:"canManageCatalog"`
 	Nodes       []Node       `json:"nodes"`
@@ -78,7 +88,6 @@ type Change struct {
 	Project      string            `json:"targetProjectId"`
 	Revision     int64             `json:"expectedRevision"`
 	Notification string            `json:"notificationId"`
-	Type         string            `json:"typeId"`
 	Alarm        string            `json:"alarmId"`
 	Details      *StructureDetails `json:"details,omitempty"`
 	SystemType   string            `json:"systemTypeId,omitempty"`
@@ -86,6 +95,8 @@ type Change struct {
 	NumberMin    int               `json:"numberMin,omitempty"`
 	NumberMax    int               `json:"numberMax,omitempty"`
 	Metadata     *alarms.Metadata  `json:"metadata,omitempty"`
+	Entry        string            `json:"entryId,omitempty"`
+	Templates    []string          `json:"templateIds,omitempty"`
 }
 type Result struct {
 	ID       string `json:"id"`
@@ -105,7 +116,7 @@ func collect[T any](ctx context.Context, q queryer, stmt string, args ...any) ([
 
 const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct,nullif(details,'{}'),coalesce(system_type_id::text,'')"
 const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision,code,number_min,number_max,metadata"
-const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(type_id::text,''),coalesce(alarm_id::text,''),revision"
+const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(alarm_id::text,''),revision"
 
 func (s Store) State(ctx context.Context, token, project string) (State, error) {
 	var out State
@@ -118,6 +129,10 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 		if err != nil {
 			return err
 		}
+		if err = tx.QueryRow(ctx, "SELECT name,revision FROM projects WHERE tenant_id=$1 AND id::text=$2", a.Tenant, project).Scan(&out.Project.Name, &out.Project.Revision); err != nil {
+			return err
+		}
+		out.Project.CanManage = a.CanWrite && (a.Role == "owner" || out.CanManage)
 		out.CanManage = out.CanManage && a.CanWrite
 		out.Nodes, err = collect[Node](ctx, tx, `SELECT f.id::text,coalesce(p.id::text,''),f.kind,f.name,f.address,f.revision,f.direct,nullif(f.details,'{}'),coalesce(f.system_type_id::text,'') FROM project_facilities f LEFT JOIN project_facilities p ON (p.tenant_id,p.project_id,p.id)=(f.tenant_id,f.project_id,f.parent_id) WHERE f.tenant_id=$1 AND f.project_id=$2 ORDER BY f.kind,f.name,f.id`, a.Tenant, project)
 		if err != nil {
@@ -135,7 +150,7 @@ func (s Store) State(ctx context.Context, token, project string) (State, error) 
 		if err != nil {
 			return err
 		}
-		out.Templates, err = collect[Template](ctx, tx, "SELECT id::text,name,version FROM project_templates WHERE tenant_id=$1 AND project_id=$2 ORDER BY name,id", a.Tenant, project)
+		out.Templates, err = collect[Template](ctx, tx, "SELECT id::text,name,version,coalesce(source_template_id::text,''),coalesce(source_version,0) FROM project_templates WHERE tenant_id=$1 AND project_id=$2 ORDER BY name,id", a.Tenant, project)
 		return err
 	})
 	return out, err
@@ -170,6 +185,10 @@ func lockStructure(ctx context.Context, tx pgx.Tx, tenant string) error {
 	return err
 }
 func history(ctx context.Context, tx pgx.Tx, a access.Actor, id, kind, action string, revision int64, before, after any) error {
+	if kind == "catalog" {
+		_, err := tx.Exec(ctx, "INSERT INTO catalog_history(tenant_id,actor_id,entity_id,operation,revision,before_state,after_state) VALUES($1,$2,$3,$4,$5,$6,$7)", a.Tenant, a.Person, id, action, revision, before, after)
+		return err
+	}
 	_, err := tx.Exec(ctx, "INSERT INTO planning_history(tenant_id,project_id,actor_id,entity_id,kind,operation,revision,before_state,after_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", a.Tenant, a.Project, a.Person, id, kind, action, revision, before, after)
 	return err
 }
@@ -199,6 +218,8 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 	var out Result
 	var err error
 	switch c.Action {
+	case "project.rename", "project.delete":
+		out, err = projectSettings(ctx, tx, a, c)
 	case "project.create":
 		var yes bool
 		yes, err = manager(ctx, tx, a)
@@ -220,6 +241,17 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 			a.Project = out.ID
 			err = history(ctx, tx, a, out.ID, "project", c.Action, 1, nil, map[string]string{"name": c.Name})
 		}
+		// The new project starts with copies of the chosen active object data.
+		for _, template := range c.Templates {
+			if err != nil {
+				break
+			}
+			var version int
+			if err = tx.QueryRow(ctx, "SELECT active_version FROM company_templates WHERE tenant_id=$1 AND id::text=$2", a.Tenant, template).Scan(&version); err != nil {
+				return out, notFound(err)
+			}
+			_, err = importTemplate(ctx, tx, a, TemplateCommand{Action: "import", Template: template, Version: version})
+		}
 	case "node.create", "node.update", "node.delete", "node.link", "node.unlink":
 		if c.Action == "node.create" {
 			if c.Kind == "system" && c.SystemType == "" {
@@ -232,10 +264,59 @@ func applyChange(ctx context.Context, tx pgx.Tx, token string, a access.Actor, c
 		out, err = nodeChange(ctx, tx, token, a, c)
 	case "catalog.create", "catalog.update", "catalog.delete":
 		out, err = catalogChange(ctx, tx, a, c)
+		if err == nil {
+			err = invalidateCompanyEditors(ctx, tx, a.Tenant)
+		}
 	case "device.assign":
 		out, err = assign(ctx, tx, a, c)
 	default:
 		return out, access.ErrInput
 	}
+	// A rename changes what other open tabs show; assignments advance the stream themselves.
+	if err == nil && c.Action == "project.rename" {
+		_, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, a.Project)
+	}
+	return out, err
+}
+
+// projectSettings renames or deletes the project of the actor. Project owners
+// and company administrators manage the project itself.
+func projectSettings(ctx context.Context, tx pgx.Tx, a access.Actor, c Change) (Result, error) {
+	var out Result
+	admin, err := manager(ctx, tx, a)
+	if err != nil {
+		return out, err
+	}
+	if a.Role != "owner" && !admin {
+		return out, access.ErrDenied
+	}
+	var name string
+	var revision int64
+	if err = tx.QueryRow(ctx, "SELECT name,revision FROM projects WHERE tenant_id=$1 AND id::text=$2 AND deleted_at IS NULL FOR UPDATE", a.Tenant, a.Project).Scan(&name, &revision); err != nil {
+		return out, notFound(err)
+	}
+	if revision != c.Revision {
+		return out, ErrConflict
+	}
+	before := map[string]any{"name": name}
+	if c.Action == "project.rename" {
+		if !textOK(c.Name) {
+			return out, invalidStructure("name")
+		}
+		err = tx.QueryRow(ctx, "UPDATE projects SET name=$3,revision=revision+1 WHERE tenant_id=$1 AND id::text=$2 RETURNING id::text,revision", a.Tenant, a.Project, c.Name).Scan(&out.ID, &out.Revision)
+		if err != nil {
+			return out, err
+		}
+		return out, history(ctx, tx, a, out.ID, "project", c.Action, out.Revision, before, map[string]any{"name": c.Name})
+	}
+	err = tx.QueryRow(ctx, "UPDATE projects SET deleted_at=now(),revision=revision+1 WHERE tenant_id=$1 AND id::text=$2 RETURNING id::text,revision", a.Tenant, a.Project).Scan(&out.ID, &out.Revision)
+	if err != nil {
+		return out, err
+	}
+	if err = history(ctx, tx, a, out.ID, "project", c.Action, out.Revision, before, nil); err != nil {
+		return out, err
+	}
+	// Open editors reconnect and lose access to the deleted project.
+	_, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2::uuid)", a.Tenant, a.Project)
 	return out, err
 }

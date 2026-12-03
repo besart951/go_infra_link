@@ -1,13 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { signIn } from "./oidc.fixture";
+import { projectTab } from "./navigation";
 import type { EditorRow } from "../src/lib/editor/session.svelte";
 
-async function enqueue(page: Page, path: string, kind: string) {
+async function enqueue(page: Page, path: string, kind: string, button: string) {
   const response = page.waitForResponse(
     (res) => new URL(res.url()).pathname === path + "/jobs" && res.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Auftrag starten" }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
   const submitted = await response;
   expect(submitted.ok()).toBe(true);
   const { id } = await submitted.json();
@@ -42,10 +43,8 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
   };
   const original = await snapshot();
   expect(original.length).toBeGreaterThan(0);
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("link", { name: "Aufträge öffnen" }).click();
-  await page.getByLabel("Auftragsart").selectOption("export");
-  const exported = await enqueue(page, path, "export");
+  await projectTab(page, "Excel");
+  const exported = await enqueue(page, path, "export", "Export starten");
   const excel = exported.getByRole("link", { name: "Excel herunterladen" });
   await expect(excel).toBeVisible({ timeout: 20_000 });
   const fileReady = page.waitForEvent("download");
@@ -55,10 +54,19 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
   await file.saveAs(filename);
   const bytes = await readFile(filename);
   expect(bytes.subarray(0, 2).toString()).toBe("PK");
-  await page.getByLabel("Auftragsart").selectOption("import");
-  await page.getByLabel("Arbeitsmappe (.xlsx)").setInputFiles(filename);
-  const imported = await enqueue(page, path, "import");
-  await expect(imported).toContainText("Abgeschlossen", { timeout: 20_000 });
+  // A buffer works in every runner; some local headless shells drop path uploads.
+  await page.getByLabel("Arbeitsmappe (.xlsx)").setInputFiles({
+    name: "projektexport.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: bytes,
+  });
+  const checked = page.waitForResponse((res) => res.url().endsWith("/imports/preview"));
+  await page.getByRole("button", { name: "Vorschau prüfen" }).click();
+  expect((await checked).status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "0 Änderungen" })).toBeFocused();
+  await expect(page.getByText("entspricht dem aktuellen Projektstand")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import anwenden" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Verwerfen" }).click();
   expect(await snapshot()).toEqual(original);
 
   const origin = new URL(page.url()).origin;
@@ -96,8 +104,7 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
     name: "DDC Transfer",
     parentId: cabinet,
   });
-  await page.getByLabel("Auftragsart").selectOption("handoff");
-  const report = await enqueue(page, path, "handoff");
+  const report = await enqueue(page, path, "handoff", "Übergabebericht erstellen");
   const tsv = report.getByRole("link", { name: "Übergabebericht herunterladen" });
   await expect(tsv).toBeVisible({ timeout: 20_000 });
   const reportReady = page.waitForEvent("download");
@@ -109,7 +116,6 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
   expect(contents).toContain("DDC Transfer\tIP-Adresse");
   await expect(page.getByRole("heading", { name: "Mitteilungen" })).toBeVisible();
   await page.reload();
-  await page.getByLabel("Auftragsart").selectOption("copy");
   await page
     .getByLabel("Schaltschrank", { exact: true })
     .selectOption({ label: "Transfer-Schrank" });
@@ -117,7 +123,7 @@ test("exportiert Excel, importiert dieselbe Arbeitsmappe und lädt den Übergabe
     .getByLabel("Zielprojekt", { exact: true })
     .selectOption({ label: "Zielprojekt Transfer" });
   await page.getByLabel("Gebäude im Zielprojekt").selectOption({ label: "Haus Ziel" });
-  const copy = await enqueue(page, path, "copy");
+  const copy = await enqueue(page, path, "copy", "Schaltschrank kopieren");
   await expect(copy).toContainText("Abgeschlossen", { timeout: 20_000 });
   const output = await (await page.request.get(destinationPath + "/planning")).json();
   expect(output.nodes.filter((node: { kind: string }) => node.kind === "cabinet")).toHaveLength(1);
@@ -154,10 +160,10 @@ test("zeigt für ein lesendes Konto nur Export und Übergabe sowie Fehler am bet
     }),
   );
   await page.goto("/auftraege?project=project");
-  const types = page.getByLabel("Auftragsart");
-  await expect(types.getByRole("option")).toHaveCount(2);
-  await expect(types.getByRole("option", { name: "Excel-Export" })).toHaveCount(1);
-  await expect(types.getByRole("option", { name: "Übergabebericht" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Export starten" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Übergabebericht erstellen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Excel importieren" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Schaltschrank kopieren" })).toHaveCount(0);
   await expect(page.locator('li[data-job-id="failed"]')).toContainText(
     "Zeile 7. Feld Objektnummer.",
   );

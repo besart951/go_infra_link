@@ -1,3 +1,4 @@
+import { invalidMessage } from "$lib/validation";
 import { readWorkspace, type Workspace, type Project } from "$lib/workspace/api";
 import type { EditorRow } from "$lib/editor/session.svelte";
 
@@ -6,16 +7,16 @@ import type { CatalogMetadata } from "./catalog";
 export const nodeLabels = {
   building: "Gebäude",
   cabinet: "Schaltschrank",
-  controller: "Steuerung",
+  controller: "SPS-Controller",
   system: "SPS-System",
 };
 export const entryLabels = {
   system_part: "Anlagenteil",
-  system_type: "Systemtyp",
+  system_type: "Anlagentyp",
   state_text: "Zustandstext",
   unit: "Einheit",
   alarm_type: "Alarmtyp",
-  device_type: "Feldgerätetyp",
+  device_type: "Apparat",
   alarm_field: "Alarmfeld",
   alarm_definition: "Alarmdefinition",
   notification_class: "Meldeklasse",
@@ -60,12 +61,18 @@ export type Entry = {
 export type Assignment = {
   deviceId: string;
   systemId: string;
-  typeId: string;
   alarmId: string;
   revision: number;
 };
-export type Template = { id: string; name: string; version: number };
+export type Template = {
+  id: string;
+  name: string;
+  version: number;
+  sourceId?: string;
+  sourceVersion?: number;
+};
 export type Planning = {
+  project?: { name: string; revision: number; canManage: boolean };
   deviceLinks?: {
     deviceId: string;
     projectId: string;
@@ -97,6 +104,7 @@ class PlanningError extends Error {
     readonly code: string,
     readonly count: number,
     readonly field?: string,
+    readonly reason?: string,
   ) {
     super("planning_request_failed");
   }
@@ -111,7 +119,7 @@ async function request<T>(path: string, payload?: object): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new PlanningError(response.status, body.code, body.count, body.field);
+    throw new PlanningError(response.status, body.code, body.count, body.field, body.reason);
   }
   return response.json();
 }
@@ -133,12 +141,17 @@ export class PlanningSession {
   busy = $state(false);
   message = $state("");
   invalidField = $state("");
+  invalidReason = $state("");
+  private loads = 0;
   private path: string;
   private readonly unconfirmed = new Map<string, string>();
   constructor(readonly id: string) {
     this.path = "/api/projects/" + encodeURIComponent(id);
   }
-  async load() {
+  /** Loads the project; a quiet reload after a remote change keeps the page on a passing network error. */
+  async load(quiet = false) {
+    // Only the newest load counts, so a slow background reload cannot undo a fresh save.
+    const current = ++this.loads;
     try {
       const [workspace, data, snapshot, history] = await Promise.all([
         readWorkspace(),
@@ -146,6 +159,7 @@ export class PlanningSession {
         request<{ rows: EditorRow[]; canWrite: boolean }>(this.path + "/snapshot"),
         request<History[]>(this.path + "/history"),
       ]);
+      if (current !== this.loads) return;
       const project = workspace.projects.find((item) => item.id === this.id);
       if (!project) throw new PlanningError(403, "access_denied", 0);
       this.workspace = workspace;
@@ -156,10 +170,10 @@ export class PlanningSession {
       this.history = history;
       this.phase = "ready";
     } catch (error) {
-      this.phase =
-        error instanceof PlanningError && [401, 403, 404].includes(error.status)
-          ? "denied"
-          : "error";
+      if (current !== this.loads) return;
+      const denied = error instanceof PlanningError && [401, 403, 404].includes(error.status);
+      if (quiet && !denied) return;
+      this.phase = denied ? "denied" : "error";
       this.project = null;
       this.canWrite = false;
     }
@@ -185,6 +199,7 @@ export class PlanningSession {
     } catch (error) {
       if (error instanceof PlanningError) {
         this.invalidField = error.field ?? "";
+        this.invalidReason = error.reason ?? "";
         if (error.status < 500) this.unconfirmed.delete(key);
         if (error.code === "in_use" || error.code === "referenced") {
           this.message = error.count
@@ -198,7 +213,7 @@ export class PlanningSession {
           this.message = "Für diese Änderung fehlt die Berechtigung.";
           await this.load();
         } else if (error.code === "invalid_value" && error.field) {
-          this.message = "Prüfen Sie das markierte Feld.";
+          this.message = invalidMessage(error.reason, "Prüfen Sie das markierte Feld.");
         } else if (error.status === 422 || error.status === 400) {
           this.message =
             "Die Änderung ist ungültig. Prüfen Sie Name, übergeordneten Eintrag und Zuordnungen.";

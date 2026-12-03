@@ -61,6 +61,10 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 		if n.Kind == "cabinet" && n.Details != nil {
 			n.Details.Number = ""
 		}
+		// A copied controller is a new device on the network: its IP address is assigned again.
+		if n.Kind == "controller" {
+			n.Address = ""
+		}
 		dest, err := nodeChangeKey(ctx, tx, key, to, Change{Action: "node.create", Kind: n.Kind, Name: n.Name, Address: n.Address, Parent: mapping[n.Parent], Details: n.Details, SystemType: n.SystemType})
 		if err != nil {
 			return err
@@ -102,7 +106,7 @@ func CopyCabinet(ctx context.Context, tx pgx.Tx, key []byte, source, target, cab
 			if err := instantiateObjects(ctx, tx, key, to.Tenant, target, added.Row.ID, job+":"+d.Device, ids, valuesList); err != nil {
 				return err
 			}
-			if _, err = assign(ctx, tx, to, Change{Action: "device.assign", ID: added.Row.ID, Parent: mapping[n.ID], Type: d.Type, Alarm: d.Alarm}); err != nil {
+			if _, err = assign(ctx, tx, to, Change{Action: "device.assign", ID: added.Row.ID, Parent: mapping[n.ID], Alarm: d.Alarm}); err != nil {
 				return err
 			}
 			if _, err = tx.Exec(ctx, "INSERT INTO copied_devices(tenant_id,project_id,device_id,source_project_id,source_device_id,job_id) VALUES($1,$2,$3,$4,$5,$6)", from.Tenant, target, added.Row.ID, source, d.Device, job); err != nil {

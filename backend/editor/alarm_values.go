@@ -14,7 +14,7 @@ import (
 type AlarmFieldError struct{ ID string }
 
 func (e AlarmFieldError) Error() string { return "invalid alarm field" }
-func (e AlarmFieldError) Unwrap() error { return Invalid{"alarm"} }
+func (e AlarmFieldError) Unwrap() error { return Invalid{Field: "alarm"} }
 
 type alarmOrigin int
 

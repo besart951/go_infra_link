@@ -36,6 +36,9 @@ var (
 
 func invalidStructure(field string) error { return editor.Invalid{Field: field} }
 
+// invalidBecause names why a value failed, so the form can say "bereits vergeben" or "ausserhalb des Bereichs".
+func invalidBecause(field, reason string) error { return editor.Invalid{Field: field, Reason: reason} }
+
 func structureJSON(details *StructureDetails) any {
 	if details == nil {
 		return nil
@@ -52,16 +55,23 @@ func optionalIPv4(value string) bool {
 	return value == "" || err == nil && address.Is4()
 }
 
-func validSubnet(value string) bool {
+// normalSubnet accepts a dotted mask or a prefix length ("24" or "/24") and stores the mask.
+func normalSubnet(value string) (string, bool) {
 	if value == "" {
-		return true
+		return "", true
+	}
+	if prefix, err := strconv.Atoi(strings.TrimPrefix(value, "/")); err == nil {
+		if prefix < 0 || prefix > 32 {
+			return "", false
+		}
+		return net.IP(net.CIDRMask(prefix, 32)).String(), true
 	}
 	ip := net.ParseIP(value).To4()
 	if ip == nil {
-		return false
+		return "", false
 	}
 	_, bits := net.IPMask(ip).Size()
-	return bits == 32
+	return value, bits == 32
 }
 
 func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c *Change) error {
@@ -95,7 +105,7 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 			return err
 		}
 		if used {
-			return invalidStructure("code")
+			return invalidBecause("code", "duplicate")
 		}
 	case "cabinet":
 		d.Number = strings.TrimSpace(d.Number)
@@ -110,7 +120,7 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 			d.Number = firstNumber(used, 1, 99_999_999_999)
 		}
 		if _, duplicate := used[d.Number]; duplicate || d.Number == "" {
-			return invalidStructure("number")
+			return invalidBecause("number", "duplicate")
 		}
 		normalized = StructureDetails{Number: d.Number}
 	case "controller":
@@ -127,9 +137,11 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 		if !optionalIPv4(c.Address) {
 			return invalidStructure("address")
 		}
-		if !validSubnet(d.Subnet) {
+		subnet, ok := normalSubnet(d.Subnet)
+		if !ok {
 			return invalidStructure("subnet")
 		}
+		d.Subnet = subnet
 		if !optionalIPv4(d.Gateway) {
 			return invalidStructure("gateway")
 		}
@@ -148,7 +160,19 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 			d.GADevice = firstGA(used)
 		}
 		if _, duplicate := used[d.GADevice]; duplicate || d.GADevice == "" {
-			return invalidStructure("gaDevice")
+			return invalidBecause("gaDevice", "duplicate")
+		}
+		// One address per VLAN in the company, as in the original InfraLink. An unchanged
+		// address and VLAN pass, so a controller with a duplicate from older data stays editable.
+		if c.Address != "" {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND kind='controller' AND id::text<>$2 AND address=$3 AND coalesce(details->>'vlan','')=$4)
+   AND NOT EXISTS(SELECT 1 FROM facility_nodes WHERE tenant_id=$1 AND id::text=$2 AND address=$3 AND coalesce(details->>'vlan','')=$4)`, tenant, id, c.Address, d.VLAN).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return invalidBecause("address", "duplicate")
+			}
 		}
 		normalized = StructureDetails{GADevice: d.GADevice, Description: d.Description, Location: d.Location, Subnet: d.Subnet, Gateway: d.Gateway, VLAN: d.VLAN}
 	case "system":
@@ -174,12 +198,12 @@ func prepareStructure(ctx context.Context, tx pgx.Tx, tenant, kind, id string, c
 		} else {
 			number, err := strconv.ParseInt(d.Number, 10, 32)
 			if err != nil || number < lo || number > hi {
-				return invalidStructure("number")
+				return invalidBecause("number", "range")
 			}
 			d.Number = strconv.FormatInt(number, 10)
 		}
 		if _, duplicate := used[d.Number]; duplicate || d.Number == "" {
-			return invalidStructure("number")
+			return invalidBecause("number", "duplicate")
 		}
 		normalized = StructureDetails{Number: d.Number, DocumentName: d.DocumentName}
 	}

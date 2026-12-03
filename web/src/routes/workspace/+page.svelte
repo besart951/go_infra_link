@@ -13,7 +13,8 @@
   import ProjectsView from "$lib/workspace/ProjectsView.svelte";
   import LiveEditor from "$lib/editor/LiveEditor.svelte";
   import { editorLink } from "$lib/editor/session.svelte";
-  import InvitationForm from "$lib/workspace/InvitationForm.svelte";
+  import ProjectHeader from "$lib/workspace/ProjectHeader.svelte";
+  import Participants from "$lib/workspace/Participants.svelte";
 
   let workspace = $state.raw<Workspace | null>(null);
   let phase = $state<"loading" | "signed-out" | "ready" | "error">("loading");
@@ -25,6 +26,7 @@
   const compact = new MediaQuery("(max-width: 899px)");
   let showProjects = $state(false);
   let inviteToken = $state("");
+  let participants = $state(false);
   async function acceptInvitation() {
     if (pending) return;
     pending = true;
@@ -149,8 +151,9 @@
       message = "Die Anmeldung konnte nicht abgeschlossen werden. Bitte melden Sie sich erneut an.";
     }
     const anchor = window.location.hash.slice(1);
+    participants = query.get("bereich") === "beteiligte" || anchor === "beteiligte";
     void refresh().then(async () => {
-      if (anchor !== "beteiligte" && anchor !== "projekteditor") return;
+      if (anchor !== "projekteditor") return;
       await tick();
       document.getElementById(anchor)?.scrollIntoView();
     });
@@ -158,7 +161,7 @@
 </script>
 
 <svelte:head>
-  <title>{project?.name ?? "Arbeitsbereich"} · InfraLink</title>
+  <title>{project ? (participants ? "Beteiligte · " : "") + project.name : "Arbeitsbereich"} · InfraLink</title>
   <meta name="referrer" content="no-referrer" />
 </svelte:head>
 
@@ -181,6 +184,12 @@
     {/if}
   {/snippet}
 
+  {#snippet invitation()}
+    {#if inviteToken}
+      <button type="button" disabled={pending} onclick={acceptInvitation}>Einladung annehmen</button>
+    {/if}
+  {/snippet}
+
   <div class="workspace">
     <WorkspaceShell
       area="editor"
@@ -190,17 +199,14 @@
       onSignOut={signOut}
       {pending}
     >
-      <div class="infra-page-heading">
-        <div>
-          <h1><FolderOpen size={22} aria-hidden="true" />{project?.name ?? "Projekte"}</h1>
-          {#if project}
-            <p><span>{roleNames[project.role]}</span></p>
-          {/if}
+      {#if project}
+        <ProjectHeader projectId={project.id} name={project.name} detail={roleNames[project.role]} active={participants ? "participants" : "devices"} actions={invitation} />
+      {:else}
+        <div class="infra-page-heading">
+          <div><h1><FolderOpen size={22} aria-hidden="true" />Projekte</h1></div>
+          {@render invitation()}
         </div>
-        {#if inviteToken}
-          <button type="button" disabled={pending} onclick={acceptInvitation}>Einladung annehmen</button>
-        {/if}
-      </div>
+      {/if}
 
       {#if workspace.tenants.length > 1 || needsTenant}
         <div class="infra-tenant-toolbar">{@render tenantContext()}</div>
@@ -216,27 +222,20 @@
         </div>
       {/if}
       {#if project}
-        <nav class="infra-project-tabs" aria-label="Projektbereiche">
-          <a href="#projekteditor" aria-current="page">Feldgeräte & BACnet</a>
-          <a href={"/planung?project=" + encodeURIComponent(project.id)} aria-label="Projektplanung öffnen">Projektplanung</a>
-          {#if project.role === "owner" && project.canWrite}<a href="#beteiligte">Beteiligte</a>{/if}
-          <a href={"/auftraege?project=" + encodeURIComponent(project.id)}>Excel & Aufträge</a>
-        </nav>
         {#if !project.canWrite}<p class="infra-readonly">Dieses Projekt ist für Sie schreibgeschützt.</p>{/if}
         {#key workspace.tenantId + "/" + project.id}
-          <LiveEditor projectId={project.id} {system} {initialSearch} {link} onSystemChange={setSystem} onAccessChange={refreshAccess} />
+          {#if participants}
+            <Participants projectId={project.id} canInvite={project.role === "owner" && project.canWrite} refreshAccess={refresh} />
+          {:else}
+            <LiveEditor projectId={project.id} {system} {initialSearch} {link} onSystemChange={setSystem} onAccessChange={refreshAccess} />
+          {/if}
         {/key}
-        {#if project.role === "owner" && project.canWrite}
-          {#key workspace.tenantId + "/" + project.id}
-            <div id="beteiligte"><InvitationForm projectId={project.id} refreshAccess={refresh} /></div>
-          {/key}
-        {/if}
       {:else if requestedProject && workspace.tenantId}
         <section class="workspace-panel"><p>Sie haben keinen Zugriff auf dieses Projekt.</p><a href="/workspace" data-sveltekit-reload>Meine Projekte öffnen</a></section>
       {:else if needsTenant}
         <section class="workspace-panel"><p>Wählen Sie den Mandanten, dessen Projekte Sie öffnen möchten.</p></section>
       {:else}
-        <ProjectsView projects={workspace.projects} />
+        <ProjectsView {workspace} />
       {/if}
       <p role="status">{message}</p>
     </WorkspaceShell>

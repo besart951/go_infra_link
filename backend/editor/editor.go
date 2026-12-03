@@ -39,7 +39,8 @@ type Conflict struct{ Current Row }
 
 func (Conflict) Error() string { return "conflict" }
 
-type Invalid struct{ Field string }
+// Invalid names the rejected field and, where known, why: format, range, duplicate or reference.
+type Invalid struct{ Field, Reason string }
 
 func (Invalid) Error() string { return "invalid_value" }
 
@@ -156,7 +157,7 @@ func saveWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string, 
 	_, err = tx.Exec(ctx, "UPDATE editor_rows SET fields=$4,revision=$5 WHERE tenant_id=$1 AND project_id=$2 AND id=$3", a.Tenant, storage, row.ID, row.Values, row.Revision)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
-		return saved, Invalid{e.Field}
+		return saved, Invalid{Field: e.Field, Reason: "duplicate"}
 	}
 	if err != nil {
 		return saved, err

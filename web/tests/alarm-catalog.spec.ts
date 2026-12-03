@@ -1,13 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { createCatalogEntry, showColumns } from "./navigation";
 
-async function createForm(page: Page, kind: string, name: string) {
-  await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
-  const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
-  await form.getByRole("combobox", { name: "Art", exact: true }).selectOption(kind);
-  await form.getByLabel("Name", { exact: true }).fill(name);
-  return form;
-}
+const createForm = createCatalogEntry;
 test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet-Entwurf", async ({
   page,
 }, info) => {
@@ -17,8 +12,6 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   await page.goto("/");
   const workspace = await signIn(page, "catalog-" + info.project.name + "@example.test", password);
   const project = workspace.projectId;
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
   async function save() {
     await form.getByRole("button", { name: "Speichern" }).click();
@@ -86,8 +79,8 @@ test("übernimmt Katalogwerte und eine geordnete Alarmdefinition in einen BACnet
   );
   expect(definition.metadata.fields[1].fieldId).toBe(temp.id);
 
-  await page.getByRole("link", { name: "Feldgeräte & BACnet" }).click();
-  await page.getByLabel("Weitere Felder").check();
+  await page.goto("/workspace?project=" + project);
+  await showColumns(page, "Weitere Felder");
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parentId = initial.rows.find((row: { kind: string }) => row.kind === "bacnet").parentId;
   await page

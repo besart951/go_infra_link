@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Workspace } from "../src/lib/workspace/api";
+import { projectTab } from "./navigation";
 
 const planning = { id: "plan", name: "Planungsbüro Birke" };
 const atelier = { id: "atelier", name: "Atelier West" };
@@ -41,6 +42,7 @@ test("öffnet das zugewiesene Projekt und erstellt eine Einladung mit der gewäh
   await page.goto("/workspace");
   await expect(page.getByRole("heading", { name: "Technikraum" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Mandant" })).toHaveCount(0);
+  await projectTab(page, "Beteiligte");
   const email = page.getByLabel("E-Mail-Adresse");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
   await expect(email).toBeFocused();
@@ -113,7 +115,7 @@ test("lädt die Berechtigungen nach einer abgewiesenen Einladung neu", async ({ 
     revoked = true;
     return route.fulfill({ status: 403 });
   });
-  await page.goto("/workspace");
+  await page.goto("/workspace?bereich=beteiligte");
   await page.getByLabel("E-Mail-Adresse").fill("gast@example.test");
   await page.getByRole("button", { name: "Einladungslink erstellen" }).click();
   await expect(page.getByRole("heading", { name: archive.name })).toBeVisible();

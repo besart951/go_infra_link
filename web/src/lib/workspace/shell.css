@@ -327,6 +327,7 @@
 
 .infra-project-tabs a,
 .infra-project-tabs button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 2.5rem;
@@ -344,9 +345,15 @@
 }
 
 .infra-project-tabs [aria-current="page"] {
-  border-color: var(--primary-text);
   color: var(--foreground);
-  font-weight: 600;
+}
+
+/* A pseudo-element underline survives forced colours and does not shift the row. */
+.infra-project-tabs [aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  border-block-end: 2px solid var(--primary-text);
 }
 
 .infra-project-tabs :is(a, button):hover {
@@ -572,4 +579,135 @@
 
 .infra-shell #beteiligte > .workspace-panel {
   max-width: 42rem;
+}
+
+/* Side sheet for editing one record; a native modal dialog. */
+.infra-sheet:modal {
+  inset: 0 0 0 auto;
+  width: min(34rem, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 1.25rem;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface, var(--background));
+  color: var(--foreground);
+  overscroll-behavior: contain;
+}
+
+.infra-sheet::backdrop {
+  background: rgb(0 0 0 / 0.32);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.infra-sheet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.infra-sheet-heading h1 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+/* ---- Dense workbench look: white work surface, flat bordered panels, accent bars. ---- */
+.infra-shell {
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+.infra-shell .infra-main {
+  max-width: none;
+  padding: 1.25rem clamp(1rem, 2.4vw, 2rem) 2rem;
+}
+.infra-shell .infra-header {
+  min-height: 3rem;
+}
+.infra-shell {
+  grid-template-rows: 3rem 1fr;
+}
+.infra-caption {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.infra-navigation a,
+.infra-subscriptions {
+  min-height: 2rem;
+  font-size: 0.8125rem;
+}
+.infra-navigation a[aria-current="page"] {
+  font-weight: 550;
+  box-shadow: inset 2px 0 0 var(--primary-text);
+}
+.infra-project-nav a[aria-current="page"] {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--primary-text);
+}
+.infra-context .infra-tenant {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  border: 0;
+  padding-inline: 0.25rem;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.infra-context .infra-tenant::before {
+  content: "";
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--success);
+}
+.infra-page-heading {
+  margin-bottom: 0.75rem;
+}
+.infra-shell .infra-page-heading h1 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.infra-shell .infra-page-heading h1 svg {
+  width: 18px;
+  height: 18px;
+}
+.infra-shell .infra-page-heading p {
+  font-size: 0.8125rem;
+}
+.infra-project-tabs {
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+.infra-project-tabs a,
+.infra-project-tabs button {
+  min-height: 2.25rem;
+  font-size: 0.8125rem;
+  padding-inline: 0.5rem;
+}
+.infra-shell :is(.planning-panel, .workspace .workspace-panel) {
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+.infra-shell .planning-panel h2,
+.infra-shell .workspace .workspace-panel h2 {
+  font-size: 0.875rem;
+}
+.infra-shell table th {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+@media (prefers-color-scheme: dark) {
+  .infra-shell {
+    background: var(--background);
+  }
 }

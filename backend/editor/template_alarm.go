@@ -18,13 +18,13 @@ func draftAlarmSource(ctx context.Context, tx pgx.Tx, a access.Actor, draft NewD
 		return "", nil
 	}
 	if draft.Kind != "bacnet" || !uuidText(ref.ID) || ref.Version < 1 || ref.Version > 2147483647 || ref.Index < 0 || ref.Index > 2147483647 {
-		return "", Invalid{"alarm"}
+		return "", Invalid{Field: "alarm"}
 	}
 	var raw string
 	err := tx.QueryRow(ctx, `SELECT coalesce(body->'children'->($5::int)->>'alarm','') FROM template_versions
  WHERE tenant_id=$1 AND project_id=$2 AND template_id=$3 AND version=$4 AND body->'children'->($5::int) IS NOT NULL`, a.Tenant, a.Project, ref.ID, ref.Version, ref.Index).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", Invalid{"alarm"}
+		return "", Invalid{Field: "alarm"}
 	}
 	return raw, err
 }

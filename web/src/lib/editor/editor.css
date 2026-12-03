@@ -58,8 +58,15 @@
 .live-editor td {
   min-width: 10rem;
 }
-.live-editor input {
+.live-editor input:not([type="checkbox"], [type="radio"]) {
   min-width: 8rem;
+}
+/* Sort buttons and plain headers share one baseline; read-only cells sit level with inputs. */
+.live-editor thead th {
+  vertical-align: bottom;
+}
+.live-editor td.editor-system {
+  vertical-align: middle;
 }
 .live-editor .cell-label {
   position: absolute;
@@ -296,5 +303,182 @@
   }
   .live-editor tr:is(:hover, :focus-within) > .editor-row-actions .editor-delete {
     opacity: 1;
+  }
+}
+
+.editor-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-designation {
+  white-space: nowrap;
+}
+/* The view menu opens below its button where anchor positioning exists and centred elsewhere. */
+.editor-view-button {
+  anchor-name: --editor-view;
+}
+.editor-view-menu {
+  position-anchor: --editor-view;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+@supports (position-area: block-end) {
+  .editor-view-menu {
+    margin: 4px 0 0;
+  }
+}
+.editor-view-menu:popover-open {
+  display: grid;
+  gap: 4px;
+}
+.editor-view-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+@media (pointer: coarse) {
+  .editor-view-menu label {
+    min-height: 44px;
+  }
+}
+.live-editor .cell-resolve {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.live-editor .cell-resolve button {
+  min-height: 1.75rem;
+  margin: 0;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+}
+@media (pointer: coarse) {
+  .live-editor .cell-resolve button {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+}
+
+/* ---- Spreadsheet look: cells are inputs without frames until hovered or focused. ---- */
+.live-editor td > :is(input, select)[data-editor-field] {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 0.25rem;
+}
+.live-editor tbody tr:hover > td > :is(input, select)[data-editor-field] {
+  border-color: var(--border);
+}
+.live-editor td > :is(input, select)[data-editor-field]:focus {
+  border-color: transparent;
+  background: var(--surface);
+  outline: 2px solid var(--primary-text);
+  outline-offset: -2px;
+}
+.live-editor tbody tr:focus-within > td {
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
+}
+.live-editor tr.row-draft > td > :is(input, select)[data-editor-field] {
+  background: color-mix(in srgb, #f59e0b 8%, transparent);
+}
+.live-editor tr.row-selected > td {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.live-editor tr.row-deleted > td {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.live-editor .editor-select-cell {
+  width: 2.25rem;
+  min-width: 2.25rem;
+  vertical-align: middle;
+}
+.live-editor .editor-select-cell input {
+  min-width: 0;
+}
+.live-editor th.editor-resizable {
+  position: relative;
+}
+.live-editor .editor-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -3px;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.live-editor .editor-resize:hover,
+.live-editor .editor-resize:focus-visible {
+  background: color-mix(in srgb, var(--primary-text) 35%, transparent);
+  outline: none;
+}
+.live-editor tr.editor-group > th {
+  padding-block: 6px;
+  background: var(--sidebar);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: start;
+}
+.live-editor tr.editor-group > th span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.live-editor.editor-compact th,
+.live-editor.editor-compact td {
+  padding: 2px 6px;
+}
+.live-editor.editor-compact td > :is(input, select)[data-editor-field] {
+  min-height: 28px;
+  padding-block: 2px;
+}
+.editor-view-group {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  max-height: 16rem;
+  overflow: auto;
+}
+.editor-view-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.editor-view-select {
+  display: grid !important;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.editor-selection {
+  border-color: color-mix(in srgb, var(--primary-text) 40%, var(--border));
+}
+@media (pointer: coarse) {
+  .live-editor .editor-resize {
+    width: 16px;
+    inset-inline-end: -8px;
   }
 }

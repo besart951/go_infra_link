@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"github.com/besart951/go_infra_link/backend/access"
@@ -21,6 +22,8 @@ type Request struct {
 	Target    string `json:"targetProjectId,omitempty"`
 	Node      string `json:"nodeId,omitempty"`
 	Parent    string `json:"parentId,omitempty"`
+	// Nodes limits an export to the devices below these buildings or cabinets.
+	Nodes []string `json:"nodeIds,omitempty"`
 }
 type Detail struct {
 	Code  string `json:"code,omitempty"`
@@ -53,7 +56,11 @@ func permit(ctx context.Context, tx pgx.Tx, key []byte, project string, req Requ
 		return a, err
 	}
 	switch req.Kind {
-	case "export", "handoff":
+	case "export":
+		if err = checkNodes(ctx, tx, a, req.Nodes); err != nil {
+			return a, err
+		}
+	case "handoff":
 	case "import":
 		if !a.CanWrite {
 			return a, access.ErrDenied
@@ -98,6 +105,33 @@ func (s Store) Admit(ctx context.Context, token, project string, req Request) (s
 	})
 	return id, err
 }
+
+// PreviewImport validates a workbook and lists the changed cells. Its
+// transaction is always rolled back, so nothing is written.
+func (s Store) PreviewImport(ctx context.Context, token, project string, file []byte) (Preview, error) {
+	out := Preview{Changes: []CellChange{}}
+	if len(file) == 0 || len(file) > 2<<20 {
+		return out, access.ErrInput
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	key := access.Digest(token)
+	a, err := permit(ctx, tx, key, project, Request{Kind: "import"})
+	if err != nil {
+		return out, err
+	}
+	err = importBook(ctx, tx, key, a, "preview:"+rand.Text(), file, &out)
+	var detail Detail
+	if errors.As(err, &detail) {
+		out.Error = &detail
+		return out, nil
+	}
+	return out, err
+}
+
 func (s Store) State(ctx context.Context, token, project string) (State, error) {
 	var out State
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
@@ -170,14 +204,15 @@ func (s Store) finish(ctx context.Context, c claim) error {
 		runErr := pgx.BeginFunc(ctx, tx, func(work pgx.Tx) error {
 			a, err := permit(ctx, work, key, project, req)
 			if err != nil {
-				return err
+				// A removed export area fails the job instead of retrying it.
+				return targetError(err)
 			}
 			if a.Tenant != tenant || a.Person != person {
 				return access.ErrDenied
 			}
 			switch req.Kind {
 			case "export":
-				artifact, err = exportBook(ctx, work, a)
+				artifact, err = exportBook(ctx, work, a, req.Nodes)
 			case "import":
 				err = importBook(ctx, work, key, a, req.Operation, file)
 			case "copy":
@@ -217,7 +252,12 @@ func (s Store) finish(ctx context.Context, c claim) error {
 			return errors.New("job lease expired")
 		}
 		if status == "completed" {
-			_, err = tx.Exec(ctx, "INSERT INTO job_notifications(job_id,recipient) VALUES($1,$2) ON CONFLICT DO NOTHING", c.ID, person)
+			if _, err = tx.Exec(ctx, "INSERT INTO job_notifications(job_id,recipient) VALUES($1,$2) ON CONFLICT DO NOTHING", c.ID, person); err != nil {
+				return err
+			}
+		}
+		if status == "completed" || status == "failed" {
+			_, err = tx.Exec(ctx, "INSERT INTO notifications(tenant_id,person_id,project_id,kind,subject) VALUES($1,$2,$3,$4,$5)", tenant, person, project, "job."+status, req.Kind)
 		}
 		return err
 	})

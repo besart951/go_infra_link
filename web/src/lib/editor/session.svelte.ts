@@ -1,3 +1,5 @@
+import type { PresencePerson } from "$lib/workspace/presence";
+import { invalidMessage, plainText } from "$lib/validation";
 import { editorDraftGeneration, readEditorDraft, writeEditorDraft } from "./draft-storage";
 import type { Planning, Template } from "$lib/planning/session.svelte";
 import { validation, type EditorRow, type Field, type Kind, type Values } from "./model";
@@ -23,7 +25,7 @@ type Snapshot = {
   references?: EditorRow[];
   draftScope?: string;
 };
-type View = { system: string; query: string; page: number };
+type View = { system: string; query: string; page: number; sort: string };
 type RowPage = { page: number; total: number; ids: string[] };
 const pageSize = 100;
 const retainLimit = 40;
@@ -58,7 +60,7 @@ type StoredEditorDraft = {
   attempt: Batch | null;
 };
 
-type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
+export type TemplateBody = { device: Values; children: Values[]; childIds?: string[] };
 
 export class ProjectSession {
   rows = $state.raw<EditorRow[]>([]);
@@ -127,6 +129,10 @@ export class ProjectSession {
     );
   });
   presence = $state(0);
+  /** People with a live connection, each with where they work. */
+  people = $state.raw<PresencePerson[]>([]);
+  private location = "";
+  private reported: string | null = null;
   status = $state<"loading" | "connecting" | "live" | "offline" | "denied">("loading");
   private cursor: number | null = null;
   private stream?: EventSource;
@@ -143,7 +149,7 @@ export class ProjectSession {
     private readonly onAccessChange: () => Promise<void>,
     link: EditorLink | null = null,
   ) {
-    this.view = { system: initialSystem, page: 0, query: initialQuery };
+    this.view = { system: initialSystem, page: 0, query: initialQuery, sort: "designation" };
     this.path = "/api/projects/" + encodeURIComponent(projectId);
     this.linked = link;
   }
@@ -261,11 +267,13 @@ export class ProjectSession {
         if (generation !== this.generation) return;
         const data = JSON.parse(event.data);
         this.presence = data.count;
+        this.people = data.people ?? [];
         const changed = this.canWrite !== data.canWrite;
         this.canWrite = data.canWrite;
         if (changed) void this.onAccessChange();
         this.status = "live";
         this.backoff = 500;
+        void this.report();
       });
       source.addEventListener("reset", () => {
         if (generation === this.generation) void this.connect(true);
@@ -288,6 +296,8 @@ export class ProjectSession {
     this.stream?.close();
     this.status = "offline";
     this.presence = 0;
+    this.people = [];
+    this.reported = null;
     clearTimeout(this.retry);
     this.retry = setTimeout(
       () => void this.connect(snapshot || this.cursor === null),
@@ -318,6 +328,8 @@ export class ProjectSession {
     this.planning = { nodes: [], catalog: [], assignments: [], templates: [] };
     this.canWrite = false;
     this.presence = 0;
+    this.people = [];
+    this.reported = null;
     this.status = "denied";
     this.cursor = null;
   }
@@ -340,6 +352,7 @@ export class ProjectSession {
       system: this.view.system,
       offset: String(this.view.page * pageSize),
       fields: this.includeDetails ? "full" : "summary",
+      sort: this.view.sort,
     });
   }
 
@@ -349,10 +362,16 @@ export class ProjectSession {
     await this.connect(true);
   }
 
-  selectView(system: string, query: string, page = 0) {
-    if (system === this.view.system && query === this.view.query && page === this.view.page) return;
+  selectView(system: string, query: string, page = 0, sort = this.view.sort) {
+    if (
+      system === this.view.system &&
+      query === this.view.query &&
+      page === this.view.page &&
+      sort === this.view.sort
+    )
+      return;
     this.linked = null;
-    this.view = { system, query, page };
+    this.view = { system, query, page, sort };
     clearTimeout(this.liveRefresh);
     void this.connect(true);
   }
@@ -420,7 +439,7 @@ export class ProjectSession {
     return rows;
   }
 
-  private async refreshOptions() {
+  async refreshOptions() {
     const generation = this.generation;
     try {
       const response = await fetch(this.path + "/planning", {
@@ -463,6 +482,94 @@ export class ProjectSession {
       }));
   }
 
+  /** Current device sort; a leading "-" sorts descending. */
+  sortKey = $state("designation");
+
+  sortBy(field: string) {
+    const next = this.sortKey === field ? "-" + field : field;
+    this.sortKey = next;
+    this.selectView(this.view.system, this.view.query, 0, next);
+  }
+
+  /** SPS system the device is assigned to in this project. */
+  systemOf(row: EditorRow) {
+    const id = this.planning.assignments.find((item) => item.deviceId === row.id)?.systemId ?? "";
+    return this.planning.nodes.find((node) => node.id === id);
+  }
+
+  /**
+   * The designation formed like the original InfraLink: building code and
+   * group, four-digit SPS system number, GA device, then system part,
+   * apparat and two-digit number. Empty while a part is missing.
+   */
+  /** Tells others which device this person works on; "" means the list. */
+  locate(deviceId: string) {
+    this.location = deviceId ? "device:" + deviceId : "";
+    void this.report();
+  }
+
+  private async report() {
+    const location = this.location;
+    if (this.status !== "live" || this.reported === location || this.life.signal.aborted) return;
+    this.reported = location;
+    try {
+      const response = await fetch(this.path + "/presence", {
+        method: "POST",
+        mode: "same-origin",
+        signal: this.life.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location }),
+      });
+      if (!response.ok) throw new Error("presence_failed");
+    } catch {
+      // A lost report is sent again with the next presence event.
+      if (this.reported === location) this.reported = null;
+    }
+  }
+
+  designation(row: EditorRow) {
+    if (row.kind !== "device") return "";
+    const systemId =
+      this.systemOf(row)?.id ??
+      this.creates.find((item) => item.draftId === row.id)?.systemId ??
+      "";
+    return this.designationFor(
+      systemId,
+      this.value(row, "systemPartId"),
+      this.value(row, "apparatId"),
+      this.value(row, "number"),
+    );
+  }
+
+  designationFor(systemId: string, partId: string, apparatId: string, number: string) {
+    const node = (id = "") => this.planning.nodes.find((item) => item.id === id);
+    const system = node(systemId);
+    const controller = node(system?.parentId);
+    const building = node(node(controller?.parentId)?.parentId);
+    const code = (id: string) => this.planning.catalog.find((entry) => entry.id === id)?.code ?? "";
+    const part = code(partId);
+    const apparat = code(apparatId);
+    const systemNumber = system?.details?.number ?? "";
+    if (
+      !building?.details?.code ||
+      !/^[0-9]+$/.test(systemNumber) ||
+      !controller?.details?.gaDevice ||
+      !part ||
+      !apparat ||
+      !/^[0-9]+$/.test(number)
+    )
+      return "";
+    return [
+      building.details.code,
+      String(building.details.buildingGroup ?? ""),
+      systemNumber.padStart(4, "0"),
+      controller.details.gaDevice,
+      part + apparat + number.padStart(2, "0"),
+    ]
+      .filter(Boolean)
+      .join("_");
+  }
+
   value(row: EditorRow, field: Field) {
     return this.drafts[row.id]?.values[field] ?? row.values[field] ?? "";
   }
@@ -497,7 +604,8 @@ export class ProjectSession {
   }
 
   stage(row: EditorRow, field: Field, value: string) {
-    if (!this.canWrite || this.locked) return;
+    if (!this.canWrite || this.locked || this.drafts[row.id]?.delete) return;
+    if (field === "fixedText") value = plainText(value);
     const changes: Values = { [field]: value };
     if (field === "systemPartId" && this.value(row, "apparatId")) {
       const entry = this.planning.catalog.find((item) => item.id === this.value(row, "apparatId"));
@@ -520,10 +628,11 @@ export class ProjectSession {
     this.message = "";
   }
 
-  add(kind: Kind, parentId: string, values: Values) {
+  add(kind: Kind, parentId: string, values: Values, system?: string) {
     if (!this.canWrite || this.locked) return "";
     const draftId = "draft-" + crypto.randomUUID();
-    const systemId = kind === "device" && this.view.system !== "unassigned" ? this.view.system : "";
+    const systemId =
+      system ?? (kind === "device" && this.view.system !== "unassigned" ? this.view.system : "");
     this.creates = [
       ...this.creates,
       { draftId, kind, parentId, values, ...(systemId && { systemId }) },
@@ -535,12 +644,17 @@ export class ProjectSession {
   remove(row: EditorRow) {
     if (!this.canWrite || this.locked) return;
     if (row.revision === 0) this.reset(row);
-    else if (row.kind === "bacnet") {
+    else {
+      // A device is deleted together with its BACnet objects when the draft is saved,
+      // so drafts and new objects below it are dropped.
       const draft = this.drafts[row.id];
-      this.drafts = {
-        ...this.drafts,
-        [row.id]: { base: draft?.base ?? row, values: {}, delete: true },
-      };
+      const next = { ...this.drafts };
+      if (row.kind === "device") {
+        for (const child of this.rows) if (child.parentId === row.id) delete next[child.id];
+        this.creates = this.creates.filter((item) => item.parentId !== row.id);
+      }
+      next[row.id] = { base: draft?.base ?? row, values: {}, delete: true };
+      this.drafts = next;
     }
   }
 
@@ -568,6 +682,121 @@ export class ProjectSession {
     } else delete next[row.id];
     this.drafts = next;
     if (!next[row.id] && this.serverConflict === row.id) this.serverConflict = "";
+  }
+
+  /** Sets one field to the same value on several rows, as one set of drafts. */
+  stageMany(rows: EditorRow[], field: Field, value: string) {
+    for (const row of rows) this.stage(row, field, value);
+  }
+
+  /** The pending changes, for the review list: changed fields with before and after. */
+  pendingChanges() {
+    const out: {
+      row: EditorRow;
+      created: boolean;
+      deleted: boolean;
+      fields: { field: Field; before: string; after: string }[];
+    }[] = [];
+    for (const [id, draft] of Object.entries(this.drafts)) {
+      const row = this.rows.find((item) => item.id === id) ?? {
+        // A draft whose row is no longer visible still blocks saving; the review shows it.
+        id,
+        kind: "device" as const,
+        parentId: "",
+        revision: draft.base.revision,
+        values: draft.base.values ?? {},
+        unavailable: true,
+      };
+      out.push({
+        row,
+        created: false,
+        deleted: draft.delete,
+        fields: (Object.keys(draft.values) as Field[]).map((field) => ({
+          field,
+          before: row.values[field] ?? "",
+          after: draft.values[field] ?? "",
+        })),
+      });
+    }
+    for (const item of this.creates) {
+      const row = this.displayed.find((entry) => entry.id === item.draftId);
+      if (!row) continue;
+      out.push({
+        row,
+        created: true,
+        deleted: false,
+        fields: (Object.keys(item.values) as Field[])
+          .filter((field) => item.values[field])
+          .map((field) => ({ field, before: "", after: item.values[field] ?? "" })),
+      });
+    }
+    return out;
+  }
+
+  /** Settles one conflicting field: keep the server value or keep my draft. */
+  resolveField(row: EditorRow, field: Field, keep: "server" | "local") {
+    const draft = this.drafts[row.id];
+    const latest = this.rows.find((item) => item.id === row.id);
+    if (!draft || !latest || !draft.base.values || this.locked) return;
+    if (keep === "server") {
+      this.reset(row, field);
+      const rest = this.drafts[row.id];
+      // With no conflicting field left, the remaining draft builds on the latest revision.
+      if (
+        rest?.base.values &&
+        !Object.keys(rest.values).some(
+          (key) =>
+            latest.values[key as Field] !== rest.base.values?.[key as Field] &&
+            latest.values[key as Field] !== rest.values[key as Field],
+        )
+      )
+        this.rebase(row);
+      return;
+    }
+    const base = { ...draft.base, values: { ...draft.base.values, [field]: latest.values[field] } };
+    const next = { ...draft, base };
+    this.drafts = { ...this.drafts, [row.id]: next };
+    // Once no field conflicts any more, the draft builds on the latest revision.
+    const stillConflicting = Object.keys(next.values).some(
+      (key) =>
+        latest.values[key as Field] !== base.values[key as Field] &&
+        latest.values[key as Field] !== next.values[key as Field],
+    );
+    if (!stillConflicting) this.rebase(row);
+  }
+
+  /** Another device of the same system, part and apparat already uses this number (saved or drafted). */
+  numberClash(row: EditorRow) {
+    if (row.kind !== "device") return "";
+    const number = Number(this.value(row, "number"));
+    const system = this.systemOf(row)?.id;
+    const part = this.value(row, "systemPartId");
+    const apparat = this.value(row, "apparatId");
+    if (!number || !system || !part || !apparat) return "";
+    const same = (other: EditorRow) =>
+      other.id !== row.id &&
+      other.kind === "device" &&
+      Number(this.value(other, "number")) === number &&
+      this.value(other, "systemPartId") === part &&
+      this.value(other, "apparatId") === apparat &&
+      this.systemOf(other)?.id === system;
+    const clash = this.rows.find(same);
+    if (clash) return this.designation(clash) || this.value(clash, "name") || "einem anderen Gerät";
+    return this.draftNumbers(system, part, apparat, [row.id]).has(number) && row.revision > 0
+      ? "einem neuen Gerät"
+      : "";
+  }
+
+  /** True when this field of my draft differs from both its base and the server. */
+  fieldConflict(row: EditorRow, field: Field) {
+    const draft = this.drafts[row.id];
+    const latest = this.rows.find((item) => item.id === row.id);
+    if (!draft || !latest || !draft.base.values || !(field in draft.values)) return false;
+    return (
+      latest.revision !== draft.base.revision &&
+      latest.values[field] !== draft.base.values[field] &&
+      latest.values[field] !== draft.values[field]
+    );
   }
 
   rebase(row: EditorRow) {
@@ -618,7 +847,90 @@ export class ProjectSession {
     if (!this.canWrite || this.locked) return;
     const values = { ...body.device, designation };
     delete values.number;
-    const parentId = this.add("device", "", values);
+    return this.addDeviceWithChildren(values, undefined, body, template);
+  }
+
+  /** Free device numbers on the server for one SPS system, part and apparat. */
+  async freeNumbers(
+    systemId: string,
+    partId: string,
+    apparatId: string,
+    start: number,
+    count: number,
+  ) {
+    const params = new URLSearchParams({
+      systemId,
+      systemPartId: partId,
+      apparatId,
+      start: String(start),
+      count: String(count),
+    });
+    const response = await fetch(this.path + "/editor/free-numbers?" + params, {
+      cache: "no-store",
+      signal: this.life.signal,
+    });
+    if (!response.ok) throw new Error("free_numbers_unavailable");
+    return ((await response.json()) as { numbers: number[] }).numbers;
+  }
+
+  /** Numbers held by unsaved drafts in the same placement, new rows and edited rows alike. */
+  draftNumbers(systemId: string, partId: string, apparatId: string, except: string[] = []) {
+    const numbers = this.creates
+      .filter(
+        (item) =>
+          item.kind === "device" &&
+          item.systemId === systemId &&
+          item.values.systemPartId === partId &&
+          item.values.apparatId === apparatId,
+      )
+      .map((item) => Number(item.values.number));
+    for (const [id, draft] of Object.entries(this.drafts)) {
+      const row = this.rows.find((item) => item.id === id);
+      if (!row || row.kind !== "device" || except.includes(id) || draft.delete) continue;
+      if (
+        this.systemOf(row)?.id === systemId &&
+        this.value(row, "systemPartId") === partId &&
+        this.value(row, "apparatId") === apparatId
+      )
+        numbers.push(Number(this.value(row, "number")));
+    }
+    return new Set(numbers);
+  }
+
+  async templateBody(template: Template) {
+    const response = await fetch(
+      this.path +
+        "/editor-templates/" +
+        encodeURIComponent(template.id) +
+        "?version=" +
+        template.version,
+      { cache: "no-store", signal: this.life.signal },
+    );
+    if (!response.ok) throw new Error("template_unavailable");
+    return (await response.json()) as TemplateBody;
+  }
+
+  /** Stages several devices in one SPS system, optionally with the objects of a template. */
+  addDevices(devices: Values[], systemId: string, body?: TemplateBody, template?: Template) {
+    if (!this.canWrite || this.locked) return [];
+    return devices.map((values) =>
+      this.addDeviceWithChildren(
+        body ? { ...body.device, ...values } : values,
+        systemId,
+        body,
+        template,
+      ),
+    );
+  }
+
+  private addDeviceWithChildren(
+    values: Values,
+    systemId: string | undefined,
+    body?: TemplateBody,
+    template?: Template,
+  ) {
+    const parentId = this.add("device", "", values, systemId);
+    if (!body) return parentId;
     const ids = body.children.map(() => "draft-" + crypto.randomUUID());
     const mapping = new Map(body.childIds?.map((id, index) => [id, ids[index]]));
     this.creates = [
@@ -794,8 +1106,10 @@ export class ProjectSession {
           this.serverConflict = body.row.id;
           this.message = "Der Serverstand hat sich geändert. Prüfen Sie den Konflikt.";
         } else if (response.status === 422) {
-          const message =
-            "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.";
+          const message = invalidMessage(
+            body.reason,
+            "Dieser Wert ist für das Feld unzulässig, veraltet oder bereits vergeben.",
+          );
           this.error = {
             rowId: body.rowId ?? "",
             field: body.field ?? "",

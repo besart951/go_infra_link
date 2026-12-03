@@ -33,8 +33,10 @@ func (s Store) History(ctx context.Context, token, project string) ([]HistoryEnt
 		entries, err = collect[HistoryEntry](ctx, tx, `SELECT 'p/'||h.entry_id,h.entity_id::text,h.kind,h.operation,h.revision,h.before_state,h.after_state,i.email,h.occurred_at
    FROM planning_history h JOIN identities i ON i.id=h.actor_id WHERE h.tenant_id=$1 AND h.project_id=$2
    UNION ALL SELECT 'e/'||e.cursor,e.row_id::text,e.row_after->>'kind',e.field,(e.row_after->>'revision')::bigint,to_jsonb(e.before_value),e.row_after,i.email,e.occurred_at
-   FROM editor_changes e JOIN identities i ON i.id=e.actor_id WHERE e.tenant_id=$1 AND e.project_id=$2 AND EXISTS(SELECT 1 FROM project_devices d
- WHERE d.tenant_id=e.tenant_id AND d.project_id=e.project_id AND d.device_id::text=coalesce(nullif(e.row_after->>'parentId',''),e.row_id::text)) ORDER BY 9 DESC,1 DESC`, a.Tenant, project)
+   FROM editor_changes e JOIN identities i ON i.id=e.actor_id WHERE e.tenant_id=$1 AND e.project_id=$2 AND (EXISTS(SELECT 1 FROM project_devices d
+ WHERE d.tenant_id=e.tenant_id AND d.project_id=e.project_id AND d.device_id::text=coalesce(nullif(e.row_after->>'parentId',''),e.row_id::text))
+ -- A deleted device keeps its journal in the project that held it.
+ OR NOT EXISTS(SELECT 1 FROM editor_rows r WHERE r.tenant_id=e.tenant_id AND r.id::text=coalesce(nullif(e.row_after->>'parentId',''),e.row_id::text))) ORDER BY 9 DESC,1 DESC`, a.Tenant, project)
 		return err
 	})
 	return entries, err

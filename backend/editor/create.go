@@ -86,10 +86,10 @@ func createWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string
 	switch input.Kind {
 	case "bacnet":
 		if input.SystemID != "" {
-			return result, Invalid{"systemId"}
+			return result, Invalid{Field: "systemId"}
 		}
 		if input.ParentID == "" {
-			return result, Invalid{"parentId"}
+			return result, Invalid{Field: "parentId"}
 		}
 		required = []string{"fixedText", "softwareType", "softwareNumber"}
 	case "device":
@@ -100,18 +100,18 @@ func createWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string
 				return result, err
 			}
 			if !visible {
-				return result, Invalid{"systemId"}
+				return result, Invalid{Field: "systemId"}
 			}
 		}
 		if input.ParentID != "" {
-			return result, Invalid{"parentId"}
+			return result, Invalid{Field: "parentId"}
 		}
 	default:
-		return result, Invalid{"kind"}
+		return result, Invalid{Field: "kind"}
 	}
 	for _, f := range required {
 		if !valid(input.Kind, f, input.Values[f]) {
-			return result, Invalid{f}
+			return result, Invalid{Field: f}
 		}
 	}
 
@@ -130,13 +130,13 @@ func createWithOrigin(ctx context.Context, tx pgx.Tx, key []byte, project string
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		if pe.Code == "23503" || pe.Code == "22P02" {
-			return result, Invalid{"parentId"}
+			return result, Invalid{Field: "parentId"}
 		}
 		if pe.Code == "23505" {
 			if input.Kind == "device" {
-				return result, Invalid{"designation"}
+				return result, Invalid{Field: "designation", Reason: "duplicate"}
 			}
-			return result, Invalid{"softwareNumber"}
+			return result, Invalid{Field: "softwareNumber", Reason: "duplicate"}
 		}
 	}
 	if err != nil {

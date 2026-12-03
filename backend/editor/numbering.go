@@ -30,13 +30,13 @@ func ValidateApparatNumber(ctx context.Context, tx pgx.Tx, tenant, device string
 	normalized := strings.TrimLeft(number, "0")
 	n, err := strconv.Atoi(normalized)
 	if err != nil || strconv.Itoa(n) != normalized || n < 1 || n > 99 {
-		return Invalid{"number"}
+		return Invalid{Field: "number", Reason: "range"}
 	}
 	if !uuidText(part) {
-		return Invalid{"systemPartId"}
+		return Invalid{Field: "systemPartId"}
 	}
 	if !uuidText(apparatus) {
-		return Invalid{"apparatId"}
+		return Invalid{Field: "apparatId"}
 	}
 	var valid bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(
@@ -47,7 +47,7 @@ func ValidateApparatNumber(ctx context.Context, tx pgx.Tx, tenant, device string
 		return err
 	}
 	if !valid {
-		return Invalid{"apparatId"}
+		return Invalid{Field: "apparatId", Reason: "reference"}
 	}
 	var duplicate bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(
@@ -60,7 +60,7 @@ func ValidateApparatNumber(ctx context.Context, tx pgx.Tx, tenant, device string
 		return err
 	}
 	if duplicate {
-		return Invalid{"number"}
+		return Invalid{Field: "number", Reason: "duplicate"}
 	}
 	return nil
 }

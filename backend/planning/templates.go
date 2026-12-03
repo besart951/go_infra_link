@@ -66,6 +66,9 @@ func (s Store) Template(ctx context.Context, token, project string, c TemplateCo
 			return err
 		}
 		result, err = idempotent(ctx, tx, a, c.Operation, c, func() (Result, error) {
+			if c.Action == "import" {
+				return importTemplate(ctx, tx, a, c)
+			}
 			if !textOK(c.Name) {
 				return Result{}, access.ErrInput
 			}
@@ -78,6 +81,11 @@ func (s Store) Template(ctx context.Context, token, project string, c TemplateCo
 				return Result{}, access.ErrInput
 			}
 		})
+		if err != nil {
+			return err
+		}
+		// Other open tabs of the project reload templates on the next cursor.
+		_, err = tx.Exec(ctx, "SELECT invalidate_editor_stream($1,$2)", a.Tenant, a.Project)
 		return err
 	})
 	return result, notFound(err)
@@ -146,7 +154,7 @@ func applyTemplate(ctx context.Context, tx pgx.Tx, token string, a access.Actor,
 		return out, err
 	}
 	if v := body.Assignment; v != nil {
-		if _, err = assign(ctx, tx, a, Change{Action: "device.assign", ID: device.Row.ID, Parent: v.System, Type: v.Type, Alarm: v.Alarm}); err != nil {
+		if _, err = assign(ctx, tx, a, Change{Action: "device.assign", ID: device.Row.ID, Parent: v.System, Alarm: v.Alarm}); err != nil {
 			return out, err
 		}
 	}

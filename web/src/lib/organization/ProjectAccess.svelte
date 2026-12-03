@@ -1,11 +1,11 @@
 <script lang="ts">
   import {roleNames} from "$lib/workspace/api";
   import OrganizationDialog from "./OrganizationDialog.svelte";
+  import { projectHref } from "$lib/workspace/navigation";
   import type { Assignment, Organization, ProjectAccess, SeatPreview } from "./session.svelte";
   let { session, project }: {session: Organization; project: ProjectAccess} = $props();
   type Member = ProjectAccess["members"][number];
-  let mode = $state<"phase" | "assign" | "remove" | null>(null);
-  let phaseId = $state("");
+  let mode = $state<"assign" | "remove" | null>(null);
   let kind = $state<"person" | "team">("person");
   let personId = $state("");
   let teamId = $state("");
@@ -33,7 +33,6 @@
     session.clear();
     editing = !!member;
     preview = undefined;
-    phaseId = project.phaseId ?? "";
     kind = "person"; personId = member?.personId ?? ""; teamId = "";
     accessRole = member?.role === "editor" ? "editor" : "reader";
     custom = member ? member.roleIds !== null : false;
@@ -53,8 +52,7 @@
       return;
     }
     if (mode === "assign" && !enough) return;
-    const payload = mode === "phase" ? {action:"project.phase", phaseId} :
-      mode === "remove" ? {action:"project.remove", personId} : {action:"project.assign", ...assignment};
+    const payload = mode === "remove" ? {action:"project.remove", personId} : {action:"project.assign", ...assignment};
     if (await session.submit(payload, "Projektzugriff aktualisiert.")) close();
     else preview = undefined;
   }
@@ -62,7 +60,7 @@
 
 <section class="org-panel" aria-labelledby="current-phase">
   <div class="org-heading"><h2 id="current-phase">Aktive Projektphase</h2>
-    {#if project.canManage}<button class="secondary" type="button" onclick={() => open("phase")}>Projektphase ändern</button>{/if}
+    {#if project.canManage}<a class="secondary" href={projectHref(project.id, "settings")} data-sveltekit-reload>In Einstellungen ändern</a>{/if}
   </div>
   <p>{project.phaseName ?? session.data?.phases.find((phase) => phase.id === project.phaseId)?.name ?? (project.phaseId ? "Eine Projektphase ist zugeordnet." : "Keine Projektphase zugeordnet")}</p>
 </section>
@@ -88,15 +86,10 @@
 </section>
 
 {#if mode && project.canManage}
-  <OrganizationDialog title={mode === "phase" ? "Projektphase ändern" : mode === "remove" ? "Projektzugriff entfernen" :
+  <OrganizationDialog title={mode === "remove" ? "Projektzugriff entfernen" :
     editing ? "Zugriff bearbeiten" : "Person oder Team zuordnen"} {session} {close}>
     <form onsubmit={save}>
-      {#if mode === "phase"}
-        <label>Projektphase<select required bind:value={phaseId}>
-          <option disabled value="">Projektphase wählen</option>
-          {#each session.data?.phases ?? [] as phase (phase.id)}<option value={phase.id}>{phase.name}</option>{/each}
-        </select></label>
-      {:else if mode === "remove"}
+      {#if mode === "remove"}
         <p>Den Projektzugriff von {session.person(personId)} entfernen?</p>
       {:else}
         {#if editing}<p>{session.person(personId)}</p>

@@ -7,11 +7,11 @@ const base = {
 const details = {
   device: {
     bmk: "BMK",
-    number: "Apparatenummer",
+    number: "Nummer",
     description: "Beschreibung",
     individualText: "Individualtext",
     systemPartId: "Anlagenteil",
-    apparatId: "Apparatetyp",
+    apparatId: "Apparat",
   },
   bacnet: {
     description: "Beschreibung",
@@ -52,6 +52,8 @@ export type EditorRow = {
   parentId: string;
   revision: number;
   values: Values;
+  /** Set on review entries whose row the project no longer shows. */
+  unavailable?: boolean;
 };
 
 function labels(values: Partial<Record<Field, string>>) {

@@ -86,11 +86,38 @@ func TestEditsAndDelivery(t *testing.T) {
 	connection := ""
 	defer func() { s.leave(connection) }()
 	batch, err := s.poll(ctx, owner, project, snapshot.Cursor, &connection)
-	if err != nil || len(batch.Changes) != 1 || batch.Count != 1 || batch.Changes[0].Row.ID != device.ID {
+	if err != nil || len(batch.Changes) != 1 || len(batch.People) != 1 || batch.Changes[0].Row.ID != device.ID {
 		t.Fatalf("catchup: %v %+v", err, batch)
 	}
 	if batch, err = s.poll(ctx, owner, project, retry.Cursor, &connection); err != nil || len(batch.Changes) != 0 {
 		t.Fatalf("resume: %v", err)
+	}
+	// Presence carries where the person works; only the session's own rows move.
+	if err = s.Locate(ctx, owner, project, "device:"+device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Locate(ctx, owner, project, "elsewhere"); !errors.Is(err, access.ErrInput) {
+		t.Fatal("free-form location accepted", err)
+	}
+	if err = s.Locate(ctx, outsider, project, ""); !errors.Is(err, access.ErrDenied) {
+		t.Fatal("foreign location update", err)
+	}
+	if batch, err = s.poll(ctx, owner, project, retry.Cursor, &connection); err != nil || len(batch.People) != 1 || batch.People[0].Location != "device:"+device.ID || batch.People[0].Email == "" {
+		t.Fatalf("located presence: %v %+v", err, batch.People)
+	}
+	if batch.People[0].Device == "" {
+		t.Fatal("device location without label")
+	}
+	// A tab heartbeat counts the session without touching its stream location.
+	people, _, err := s.Beat(ctx, owner, project, "structure")
+	if err != nil || len(people) != 1 {
+		t.Fatalf("beat: %v %+v", err, people)
+	}
+	if _, _, err = s.Beat(ctx, owner, project, "../x"); !errors.Is(err, access.ErrInput) {
+		t.Fatal("free-form section accepted")
+	}
+	if _, _, err = s.Beat(ctx, outsider, project, "structure"); !errors.Is(err, access.ErrDenied) {
+		t.Fatal("foreign heartbeat")
 	}
 	if batch, err = s.poll(ctx, owner, project, 99, &connection); err != nil || !batch.Reset {
 		t.Fatal("future cursor requires fresh snapshot")
@@ -112,7 +139,7 @@ func TestEditsAndDelivery(t *testing.T) {
 	if err = pool.QueryRow(ctx, "SELECT count(*) FROM editor_changes WHERE tenant_id=$1 AND project_id=$2", ws.TenantID, project).Scan(&count); err != nil || count != 2 {
 		t.Fatal("journal count", count, err)
 	}
-	if batch, err = s.poll(ctx, outsider, project, 0, &connection); !errors.Is(err, access.ErrDenied) || len(batch.Changes) != 0 || batch.Count != 0 {
+	if batch, err = s.poll(ctx, outsider, project, 0, &connection); !errors.Is(err, access.ErrDenied) || len(batch.Changes) != 0 || len(batch.People) != 0 {
 		t.Fatal("foreign stream metadata")
 	}
 	if _, err = pool.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", access.Digest(owner)); err != nil {

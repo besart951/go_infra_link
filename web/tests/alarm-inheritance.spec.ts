@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./oidc.fixture";
+import { createCatalogEntry, showColumns } from "./navigation";
 
 test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft am BACnet-Objekt", async ({
   page,
@@ -11,14 +12,8 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await page.goto("/");
   const signed = await signIn(page, "schema-" + info.project.name + "@example.test", password);
   const path = "/api/projects/" + signed.projectId;
-  await page.getByRole("link", { name: "Projektplanung öffnen" }).click();
-  await page.getByRole("button", { name: "Katalog", exact: true }).click();
   const form = page.getByRole("form", { name: "Eintrag bearbeiten" });
-  async function item(kind: string, name: string) {
-    await page.getByRole("button", { name: "Katalogeintrag erstellen" }).click();
-    await form.getByRole("combobox", { name: "Art", exact: true }).selectOption(kind);
-    await form.getByRole("textbox", { name: "Name", exact: true }).fill(name);
-  }
+  const item = (kind: string, name: string) => createCatalogEntry(page, kind, name);
   async function save() {
     await form.getByRole("button", { name: "Speichern", exact: true }).click();
     await expect(form).toHaveCount(0);
@@ -54,8 +49,8 @@ test("übernimmt Typfelder und Regeln und zeigt Vorgabe sowie manuelle Herkunft 
   await page.getByRole("button", { name: "Heizgrenze bearbeiten" }).click();
   await expect(form.getByLabel("Prüfregeln (JSON)")).toHaveValue(/-9007199254740993/);
   await form.getByRole("button", { name: "Abbrechen", exact: true }).click();
-  await page.getByRole("link", { name: "Feldgeräte & BACnet" }).click();
-  await page.getByLabel("Weitere Felder").check();
+  await page.goto("/workspace?project=" + signed.projectId);
+  await showColumns(page, "Weitere Felder");
   const initial = await (await page.request.get(path + "/snapshot")).json();
   const parent = initial.rows.find((r: { kind: string }) => r.kind === "bacnet").parentId;
   await page
