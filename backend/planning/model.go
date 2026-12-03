@@ -50,7 +50,6 @@ type Entry struct {
 type Assignment struct {
 	Device   string `json:"deviceId"`
 	System   string `json:"systemId"`
-	Type     string `json:"typeId"`
 	Alarm    string `json:"alarmId"`
 	Revision int64  `json:"revision"`
 }
@@ -78,7 +77,6 @@ type Change struct {
 	Project      string            `json:"targetProjectId"`
 	Revision     int64             `json:"expectedRevision"`
 	Notification string            `json:"notificationId"`
-	Type         string            `json:"typeId"`
 	Alarm        string            `json:"alarmId"`
 	Details      *StructureDetails `json:"details,omitempty"`
 	SystemType   string            `json:"systemTypeId,omitempty"`
@@ -106,7 +104,7 @@ func collect[T any](ctx context.Context, q queryer, stmt string, args ...any) ([
 
 const nodeFields = "id::text,coalesce(parent_id::text,''),kind,name,address,revision,direct,nullif(details,'{}'),coalesce(system_type_id::text,'')"
 const catFields = "id::text,kind,name,coalesce(parent_id::text,''),coalesce(notification_id::text,''),revision,code,number_min,number_max,metadata"
-const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(type_id::text,''),coalesce(alarm_id::text,''),revision"
+const assignFields = "device_id::text,coalesce(system_id::text,''),coalesce(alarm_id::text,''),revision"
 
 func (s Store) State(ctx context.Context, token, project string) (State, error) {
 	var out State

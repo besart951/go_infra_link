@@ -24,6 +24,8 @@
       (field !== "apparatId" || !entry.parentId || entry.parentId === session.value(row, "systemPartId")));
   });
   let visibleValue = $derived(options?.find((option) => option.id === value)?.name ?? value);
+  // A complete hierarchy with part, apparat and number defines the designation.
+  let automatic = $derived(field === "designation" ? session.designation(row) : "");
 
   async function reset() {
     session.reset(row, field);
@@ -65,7 +67,10 @@
   }
 </script>
 
-{#if field === "alarm"}
+{#if automatic}
+  <span class="cell-label">{label}</span>
+  <span class="technical editor-designation" id={fieldId} title="Automatisch aus Gebäude, SPS-System, Anlagenteil, Apparat und Nummer">{automatic}</span>
+{:else if field === "alarm"}
   <AlarmCell {row} {session} {fieldId} {value} {editable} {inactive} {error} />
 {:else if editable || changed || row.revision === 0}
   <label class="cell-label" for={fieldId}>{label}</label>

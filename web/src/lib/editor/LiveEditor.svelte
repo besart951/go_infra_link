@@ -5,6 +5,9 @@
   import CreateRow from "./CreateRow.svelte";
   import EditorCell from "./EditorCell.svelte";
   import TemplateAssistant from "./TemplateAssistant.svelte";
+  import DeviceAssignment from "./DeviceAssignment.svelte";
+  import ArrowDown from "@lucide/svelte/icons/arrow-down";
+  import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import { columns, detailColumns, specifications, type EditorRow, type Kind } from "./model";
   import { ProjectSession, type EditorLink } from "./session.svelte";
   import "./editor.css";
@@ -16,8 +19,17 @@
   const pageSize = 100;
   let filter = $state(untrack(() => initialSearch.trim()));
   let filterTimer: ReturnType<typeof setTimeout>;
-  let showDetails = $state(false);
-  let showSpecs = $state(false);
+  // Column choices stay per browser; storage can be unavailable or blocked.
+  function stored(key: string) {
+    try { return localStorage.getItem("infralink-editor-" + key) === "true"; } catch { return false; }
+  }
+  function remember(key: string, value: boolean) {
+    try { localStorage.setItem("infralink-editor-" + key, String(value)); } catch { /* keep the choice for this view */ }
+  }
+  let showDetails = $state(stored("details"));
+  let showSpecs = $state(stored("specs"));
+  let assigning = $state<EditorRow | null>(null);
+  const sortable = new Set(["designation", "name", "bmk", "description", "number"]);
   let linkRevealed = false;
   let systems = $derived(session.planning.nodes.filter((node) => node.kind === "system"));
   let devices = $derived(session.displayed.filter((row) => row.kind === "device" && (
@@ -85,7 +97,7 @@
   });
 
   onMount(() => {
-    void session.connect();
+    void (showDetails || showSpecs ? session.loadDeviceDetails() : session.connect());
     return () => { clearTimeout(filterTimer); session.close(); };
   });
 </script>
@@ -143,9 +155,11 @@
     </div>
     <div class="editor-toolbar editor-view-options">
       <label><input type="checkbox" bind:checked={showDetails} onchange={(event) => {
+        remember("details", event.currentTarget.checked);
         if (event.currentTarget.checked) void session.loadDeviceDetails();
       }} /> Weitere Felder</label>
       <label><input type="checkbox" bind:checked={showSpecs} onchange={(event) => {
+        remember("specs", event.currentTarget.checked);
         if (event.currentTarget.checked) void session.loadDeviceDetails();
       }} /> Gerätespezifikationen</label>
       {#if (showDetails || showSpecs) && !session.detailsReady && session.status !== "offline"}
@@ -184,19 +198,38 @@
     <div class="editor-scroll" role="region" aria-labelledby="editor-device" tabindex="0">
       <table aria-labelledby="editor-device">
         <thead><tr>
-          {#each group as column (column.field)}<th scope="col">{column.label}</th>{/each}
+          {#each group as column, index (column.field)}
+            {@const key = session.sortKey.replace(/^-/, "")}
+            {@const descending = session.sortKey.startsWith("-")}
+            <th scope="col" aria-sort={key === column.field ? (descending ? "descending" : "ascending") : undefined}>
+              {#if sortable.has(column.field)}
+                <button type="button" class="editor-sort" onclick={() => session.sortBy(column.field)}>
+                  {column.label}
+                  {#if key === column.field}
+                    {#if descending}<ArrowDown size={13} aria-hidden="true" />{:else}<ArrowUp size={13} aria-hidden="true" />{/if}
+                  {/if}
+                </button>
+              {:else}{column.label}{/if}
+            </th>
+            {#if index === 1}<th scope="col">SPS-System</th>{/if}
+          {/each}
           <th scope="col">Aktionen</th>
         </tr></thead>
         <tbody>
           {#each devices as row (row.id)}
             <tr id={"editor-row-" + row.id} data-row-id={row.id} tabindex="-1" class:row-draft={session.has(row)}>
-              {#each group as column (column.field)}
+              {#each group as column, index (column.field)}
                 <td><EditorCell {row} field={column.field} label={column.label} {session} /></td>
+                {#if index === 1}<td><span class="cell-label">SPS-System</span>{session.systemOf(row)?.name ?? "–"}</td>{/if}
               {/each}
               <td class="editor-row-actions">
                 <button class="secondary" type="button" aria-expanded={session.expanded.includes(row.id)}
                   aria-controls={session.expanded.includes(row.id) ? "bacnet-" + row.id : undefined}
                   onclick={() => session.toggleChildren(row.id)}>BACnet-Objekte</button>
+                {#if row.revision > 0}
+                  <button class="secondary" type="button" onclick={() => (assigning = row)}
+                    aria-label={"Zuordnungen für " + (session.designation(row) || session.value(row, "designation")) + " bearbeiten"}>Zuordnen</button>
+                {/if}
                 {@render actions(row)}
               </td>
             </tr>
@@ -204,9 +237,9 @@
               {@const page = session.childPages[row.id]}
               {@const children = session.displayed.filter((child) => child.kind === "bacnet" && child.parentId === row.id &&
                 (page?.ids.includes(child.id) || session.has(child) || session.focusedRow === child.id || session.linkedRow?.id === child.id))}
-              <tr><td colspan={group.length + 1} class="editor-child-slot">
+              <tr><td colspan={group.length + 2} class="editor-child-slot">
                 <section id={"bacnet-" + row.id} aria-labelledby={"bacnet-title-" + row.id}>
-                  <h4 id={"bacnet-title-" + row.id}>BACnet-Objekte · {session.value(row, "designation")}</h4>
+                  <h4 id={"bacnet-title-" + row.id}>BACnet-Objekte · {session.designation(row) || session.value(row, "designation")}</h4>
                   {#if session.childErrors[row.id]}
                     <p role="status">{session.childErrors[row.id]}</p>
                     <button type="button" class="secondary" onclick={() => session.loadChildren(row.id)}>Erneut laden</button>
@@ -291,3 +324,9 @@
     </nav>
   {/snippet}
 </section>
+
+{#if assigning}
+  <DeviceAssignment {projectId} row={assigning}
+    title={"Zuordnung · " + (session.designation(assigning) || session.value(assigning, "designation"))}
+    close={() => (assigning = null)} changed={() => session.refreshOptions()} />
+{/if}

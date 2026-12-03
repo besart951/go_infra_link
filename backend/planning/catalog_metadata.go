@@ -133,7 +133,7 @@ func changesStoredMeaning(old Entry, parent string, next alarms.Metadata) bool {
 
 const catalogUsage = `SELECT
  (SELECT count(*) FROM facility_nodes WHERE tenant_id=$1 AND system_type_id=$2) +
- (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND (type_id=$2 OR alarm_id=$2)) +
+ (SELECT count(*) FROM device_assignments WHERE tenant_id=$1 AND alarm_id=$2) +
  (SELECT count(*) FROM planning_catalog WHERE tenant_id=$1 AND
    (parent_id=$2 OR notification_id=$2 OR metadata->>'alarmTypeId'=$2::uuid::text OR metadata->>'defaultUnitId'=$2::uuid::text OR EXISTS (
      SELECT 1 FROM jsonb_array_elements(metadata->'fields') f WHERE f->>'fieldId'=$2::uuid::text OR f->>'unitId'=$2::uuid::text))) +
@@ -141,7 +141,7 @@ const catalogUsage = `SELECT
    ($2::uuid::text IN (fields->>'systemPartId',fields->>'apparatId',fields->>'stateTextId',fields->>'notificationClassId')
     OR $2::uuid::text IN ((nullif(fields->>'alarm','')::jsonb)->>'definitionId',(nullif(fields->>'alarm','')::jsonb)->>'alarmTypeId') OR ((nullif(fields->>'alarm','')::jsonb)->'values') ? $2::uuid::text)) +
  (SELECT count(*) FROM template_versions WHERE tenant_id=$1 AND
-   ($2::uuid::text IN (body->'assignment'->>'typeId',body->'assignment'->>'alarmId',body->'device'->>'systemPartId',body->'device'->>'apparatId') OR EXISTS(
+   ($2::uuid::text IN (body->'assignment'->>'alarmId',body->'device'->>'systemPartId',body->'device'->>'apparatId') OR EXISTS(
     SELECT 1 FROM jsonb_array_elements(body->'children') c WHERE $2::uuid::text IN
     (c->>'stateTextId',c->>'notificationClassId',(nullif(c->>'alarm','')::jsonb)->>'definitionId',(nullif(c->>'alarm','')::jsonb)->>'alarmTypeId') OR ((nullif(c->>'alarm','')::jsonb)->'values') ? $2::uuid::text)))`
 

@@ -73,8 +73,11 @@ type bookRow struct {
 
 func projectRows(ctx context.Context, tx pgx.Tx, a access.Actor) ([]bookRow, error) {
 	rows, err := tx.Query(ctx, `SELECT r.id::text,r.kind,coalesce(r.parent_id::text,''),r.revision,r.fields,
-  coalesce(d.system_id::text,''),coalesce(d.type_id::text,''),coalesce(d.alarm_id::text,'')
-  FROM project_editor_rows r LEFT JOIN project_device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
+  coalesce(d.system_id::text,''),'',coalesce(d.alarm_id::text,'')
+  FROM (SELECT r.tenant_id,r.project_id,r.id,r.kind,r.parent_id,r.revision,
+      CASE WHEN r.kind='device' AND device_designation(r.tenant_id,r.id) IS NOT NULL
+        THEN r.fields||jsonb_build_object('designation',device_designation(r.tenant_id,r.id)) ELSE r.fields END AS fields
+    FROM project_editor_rows r) r LEFT JOIN project_device_assignments d ON (r.tenant_id,r.project_id,r.id)=(d.tenant_id,d.project_id,d.device_id)
   WHERE r.tenant_id=$1 AND r.project_id=$2 ORDER BY r.kind DESC,r.id LIMIT 5001`, a.Tenant, a.Project)
 	if err != nil {
 		return nil, err
@@ -236,9 +239,11 @@ func importBook(ctx context.Context, tx pgx.Tx, key []byte, a access.Actor, op s
 		if values[3] != strconv.FormatInt(r.Revision, 10) {
 			return Detail{"stale_revision", line, columns[3]}
 		}
+		// The former device type column is kept for the file layout and ignored;
+		// the apparat is an ordinary device field.
 		refs := []string{rec.system, rec.typ, rec.alarm}
 		for i, ref := range refs {
-			if values[9+i] != ref {
+			if i != 1 && values[9+i] != ref {
 				return Detail{"invalid_cell", line, columns[9+i]}
 			}
 		}

@@ -36,7 +36,7 @@ func TestEditorBatchAddressSwapRollbackAndReplay(t *testing.T) {
 	if first.Values["softwareReferenceId"] != second.ID {
 		t.Fatal("forward reference was not linked")
 	}
-	page, err := s.readDevicePage(ctx, token, ws.ProjectID, device.ID, "", "", 0, false)
+	page, err := s.readDevicePage(ctx, token, ws.ProjectID, device.ID, "", "", "", 0, false)
 	if err != nil || len(page.References) != 1 || page.References[0].ID != second.ID {
 		t.Fatalf("referenced label for reconciled child: %+v, %v", page.References, err)
 	}
@@ -115,18 +115,18 @@ func TestEditorDevicePageAndLazyChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "P-91-", 0, false)
+	page, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "P-91-", "", 0, false)
 	if err != nil || page.Total != 101 || len(page.Rows) != 100 {
 		t.Fatalf("first page: %d of %d, %v", len(page.Rows), page.Total, err)
 	}
 	if _, present := page.Rows[0].Values["brand"]; present {
 		t.Fatal("initial device list included specification fields")
 	}
-	full, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "P-91-", 0, true)
+	full, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "P-91-", "", 0, true)
 	if err != nil || full.Rows[0].Values["brand"] != "Testfabrikat" {
 		t.Fatalf("explicit spec read: %v", err)
 	}
-	tail, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "unassigned", "P-91-", 100, false)
+	tail, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "unassigned", "P-91-", "", 100, false)
 	if err != nil || tail.Total != 101 || len(tail.Rows) != 1 || tail.Rows[0].Kind != "device" {
 		t.Fatalf("second page: %+v, %v", tail, err)
 	}
@@ -136,19 +136,48 @@ func TestEditorDevicePageAndLazyChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err = s.readDevicePage(ctx, token, ws.ProjectID, "", "", "Nur im Kind", 0, false)
+	page, err = s.readDevicePage(ctx, token, ws.ProjectID, "", "", "Nur im Kind", "", 0, false)
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].ID != parent.ID {
 		t.Fatalf("lazy search result: %+v, %v", page, err)
 	}
-	children, err := s.readDevicePage(ctx, token, ws.ProjectID, parent.ID, "", "", 0, false)
+	children, err := s.readDevicePage(ctx, token, ws.ProjectID, parent.ID, "", "", "", 0, false)
 	if err != nil || len(children.Rows) != 1 || children.Rows[0].ID != child.Row.ID {
 		t.Fatalf("child details: %+v, %v", children, err)
 	}
-	if _, err = s.readDevicePage(ctx, other, ws.ProjectID, parent.ID, "", "", 0, false); !errors.Is(err, access.ErrDenied) {
+	if _, err = s.readDevicePage(ctx, other, ws.ProjectID, parent.ID, "", "", "", 0, false); !errors.Is(err, access.ErrDenied) {
 		t.Fatal("other tenant read", err)
 	}
 	retained, err := s.retainRows(ctx, token, ws.ProjectID, []string{child.Row.ID})
 	if err != nil || len(retained) != 2 {
 		t.Fatalf("child and owning row reconciliation: %+v, %v", retained, err)
+	}
+}
+
+func TestDeviceSortOrder(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.Open(t)
+	s := Store{pool}
+	users := access.Store{Pool: pool}
+	token, err := users.StartSession(ctx, access.Identity{Issuer: "fixture", Subject: rand.Text(), Email: rand.Text() + "@example.test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := users.Workspace(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asc, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "", "designation", 0, false)
+	if err != nil || len(asc.Rows) < 2 {
+		t.Fatal(asc, err)
+	}
+	desc, err := s.readDevicePage(ctx, token, ws.ProjectID, "", "", "", "-designation", 0, false)
+	if err != nil || desc.Rows[0].ID != asc.Rows[len(asc.Rows)-1].ID {
+		t.Fatal("descending order", desc, err)
+	}
+	if asc.Rows[0].Values["designation"] > asc.Rows[1].Values["designation"] {
+		t.Fatal("ascending order", asc.Rows)
+	}
+	if _, err = s.readDevicePage(ctx, token, ws.ProjectID, "", "", "", "id;DROP", 0, false); !errors.Is(err, access.ErrInput) {
+		t.Fatal("unknown sort accepted", err)
 	}
 }

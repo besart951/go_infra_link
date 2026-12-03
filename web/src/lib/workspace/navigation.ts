@@ -2,7 +2,6 @@
 export const projectSections = {
   structure: "Struktur",
   devices: "Feldgeräte",
-  assignments: "Gerätezuordnungen",
   templates: "Objektvorlagen",
   participants: "Beteiligte",
   excel: "Excel",
@@ -19,8 +18,6 @@ export function projectHref(projectId: string, section: ProjectSection): string 
       return "/planung?" + project;
     case "devices":
       return "/workspace?" + project;
-    case "assignments":
-      return "/planung?" + project + "&bereich=devices";
     case "templates":
       return "/planung?" + project + "&bereich=templates";
     case "participants":
@@ -35,7 +32,6 @@ export function projectHref(projectId: string, section: ProjectSection): string 
 /** The planning page hosts several project areas. */
 export const planningAreas = {
   structure: "structure",
-  devices: "assignments",
   templates: "templates",
   history: "history",
 } as const satisfies Record<string, ProjectSection>;

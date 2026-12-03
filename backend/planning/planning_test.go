@@ -110,7 +110,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 		return change(Change{Action: "catalog.create", Kind: kind, Name: name, Parent: parent, Notification: notification})
 	}
 	part := cat("system_part", "Luft", "", "")
-	typ := cat("device_type", "Fühler", part.ID, "")
+	cat("device_type", "Fühler", part.ID, "")
 	field := cat("alarm_field", "Störung", "", "")
 	class := cat("notification_class", "Betrieb", "", "")
 	alarm := cat("alarm_definition", "Übertemperatur", field.ID, class.ID)
@@ -129,7 +129,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 			device = r
 		}
 	}
-	adjusted := change(Change{Action: "device.assign", ID: device.ID, Parent: system.ID, Type: typ.ID, Alarm: alarm.ID, Revision: 1})
+	adjusted := change(Change{Action: "device.assign", ID: device.ID, Parent: system.ID, Alarm: alarm.ID, Revision: 1})
 	if _, err = store.Change(ctx, owner, project, Change{Operation: rand.Text(), Action: "catalog.delete", ID: alarm.ID, Revision: 1}); !errors.As(err, &used) || used.Count != 1 {
 		t.Fatal("usage missing", err)
 	}
@@ -202,7 +202,7 @@ func TestStructureTemplatesAndRestore(t *testing.T) {
 	}
 	var copied bool
 	for _, a := range state.Assignments {
-		if a.Device == applied.ID && a.System == system.ID && a.Alarm == alarm.ID && a.Type == typ.ID {
+		if a.Device == applied.ID && a.System == system.ID && a.Alarm == alarm.ID {
 			copied = true
 		}
 	}
